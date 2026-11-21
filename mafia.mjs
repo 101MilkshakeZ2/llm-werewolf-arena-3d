@@ -32,6 +32,7 @@ let MODEL_MAP = {}; // per-AI model slugs from models.json
 let PROVIDER_DISPLAY = {}; // per-provider display-name overrides from models.json
 if (PROVIDER) {
   API_KEY = process.env[PROVIDERS[PROVIDER].keyVar] || '';
+  if (PROVIDER === 'custom' && !API_KEY && /^https?:\/\/(localhost|127\.|\[::1\]|192\.168\.|10\.)/.test(PROVIDERS.custom.url)) API_KEY = 'local'; // LM Studio / llama.cpp / vLLM on your own machine need no key
   try { // tiny .env reader
     for (const line of fs.readFileSync(new URL('./.env', import.meta.url), 'utf8').split(/\r?\n/)) {
       const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
@@ -460,7 +461,7 @@ const DOWNAT = {}, COOLDOWN = +process.env.MAFIA_COOLDOWN_MS || 60000; // when a
 const FAILS = {}; // consecutive failed calls per model
 const inPlay = () => [...new Set(players.filter(q => !q.human).map(q => q.model))];
 // When a model fails, its calls go to ONE fixed fallback model (default openai/gpt-oss-120b; --fallback slug to change, --fallback none to turn off).
-const FALLBACK = args.fallback === 'none' ? null : (typeof args.fallback === 'string' && args.fallback ? args.fallback : 'openai/gpt-oss-120b');
+const FALLBACK = args.fallback === 'none' ? null : (typeof args.fallback === 'string' && args.fallback ? args.fallback : (PROVIDER === 'custom' ? null : 'openai/gpt-oss-120b')); // no fallback by default on a custom server (it may not host that model); give one with --fallback
 const SCRIBE = args.scribe === 'none' ? null : (typeof args.scribe === 'string' && args.scribe ? args.scribe : FALLBACK); // writes a seat's lessons when its own model fails at it (--scribe slug / --scribe none)
 const otherModel = m => (FALLBACK && m !== FALLBACK ? FALLBACK : null);
 const liveModel = m => ((FAILS[m] || 0) >= 2 && Date.now() - (DOWNAT[m] || 0) < COOLDOWN ? (otherModel(m) || m) : m); // after 2 failures in a row the fallback covers that model; after a 60s cooldown the next call tries it again (success = recovered)
