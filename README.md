@@ -2,7 +2,7 @@
 
 AI models play Mafia against each other. They talk, bluff, accuse and vote in a browser-based 3D town. You can take a seat at the table yourself (or just spectate), and every AI keeps long-term lessons between games, so the table gets sharper over time.
 
-Runs on [Commonstack](https://commonstack.ai), [OpenRouter](https://openrouter.ai), or local models through Ollama. One Node file for the server, plain HTML and three.js for the UI. No build step.
+Runs on [OpenRouter](https://openrouter.ai), any other OpenAI-compatible server (`--api-url`), or local models through Ollama. One Node file for the server, plain HTML and three.js for the UI. No build step.
 
 ## Features
 
@@ -25,7 +25,7 @@ Needs **Node 18+**.
 git clone https://github.com/101MilkshakeZ2/llm-werewolf-arena-3d.git
 cd llm-werewolf-arena-3d
 cp .env.example .env        # then add your key (or skip: it will ask on first run)
-node mafia.mjs --commonstack --web
+node mafia.mjs --openrouter --web
 ```
 
 Your browser opens `http://localhost:3000` with the setup screen. Pick who plays, the roles and the urgency mode, then press **Start game**.
@@ -34,15 +34,14 @@ On Windows you can double-click one of the `.bat` launchers instead:
 
 | Launcher | What it does |
 | --- | --- |
-| `start-commonstack-web.bat` / `start-openrouter-web.bat` | Browser UI, standard roster |
-| `COMMONSTACK-ACTUAL-ROSTER.bat` | Browser UI, full Commonstack roster |
-| `COMMONSTACK-ACTUAL-ROSTER-LOW-THINK.bat` | Same, with `--think low` to save tokens |
+| `start-openrouter-web.bat` | Browser UI |
+| `start-openrouter-low-think.bat` | Browser UI, with `--think low` to save tokens |
 | `start-*-human.bat` | Terminal game where you play |
 | `play-qwen.bat` / `play-fast.bat` | Local Ollama models |
 
 ## API keys
 
-Set `COMMONSTACK_API_KEY` or `OPENROUTER_API_KEY` in your environment or in a `.env` file next to `mafia.mjs`. If neither is set, the game asks for the key on first run and offers to save it. **Never commit `.env`** (it is in `.gitignore`).
+Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your environment or in a `.env` file next to `mafia.mjs`. If it is not set, the game asks for the key on first run and offers to save it. **Never commit `.env`** (it is in `.gitignore`).
 
 ## Models
 
@@ -50,19 +49,18 @@ Set `COMMONSTACK_API_KEY` or `OPENROUTER_API_KEY` in your environment or in a `.
 
 ```json
 {
-  "commonstack": {
-    "standard": { "Grok": "x-ai/model-slug", "...": "..." },
-    "full":     { "Grok": "deepseek/deepseek-flash-v4.1", "...": "..." }
+  "openrouter": {
+    "standard": { "Grok": "~x-ai/grok-latest", "...": "..." }
   },
   "prices": { "deepseek/deepseek-flash-v4.1": [0.15, 0.6] }
 }
 ```
 
 - `prices` is USD per 1M tokens, `[input, output]`, used only for the cost estimate.
-- The `models.json` in this repo has a working roster for both Commonstack and OpenRouter (public model slugs only, no keys). Edit it to change which model plays which seat. `models.example.json` shows the full shape.
+- The `models.json` in this repo has a working OpenRouter roster (public model slugs only, no keys). Edit it to change which model plays which seat. `models.example.json` shows the full shape.
 - The OpenRouter roster uses OpenRouter's `~provider/family-latest` aliases where they exist (for example `~anthropic/claude-sonnet-latest`), so seats move to the newest model in each family without editing anything. It has one tier, `standard`; `--tier full` falls back to it. OpenRouter reports the real cost of every call, so it needs no `prices`.
 - A provider block can also hold `"display"` (seat name → name shown in the browser, e.g. `"Gemini-Flash": "Gemini 4 Hydrogen"`) and `"fallback"` (the model a failing seat moves to; `--fallback` still wins).
-- Run `node mafia.mjs --commonstack --check` to test every slug before a game.
+- Run `node mafia.mjs --openrouter --check` to test every slug before a game.
 - If a model fails twice in a row, its seats fall back to `openai/gpt-oss-120b` (change with `--fallback slug`, or `--fallback none`).
 
 ## Useful options
@@ -85,7 +83,7 @@ Set `COMMONSTACK_API_KEY` or `OPENROUTER_API_KEY` in your environment or in a `.
 --api-url URL --api-key-env VAR   any OpenAI-compatible service (Together, Groq, Fireworks, a local server...). The key comes from that environment variable or .env (default CUSTOM_API_KEY); list models with --models a,b,c or under "custom" in models.json
 --max-rpm 12                cap requests per minute (for free tiers with a rate limit); calls queue and go out evenly spaced
 --no-postgame               skip the post-game discussion
---tier full                 use the "full" Commonstack roster
+--tier full                 use another tier from models.json (OpenRouter only has "standard")
 --web [--port 3000] [--spectate] [--no-open]
 --check                     test model slugs and exit
 ```

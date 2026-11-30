@@ -1,38 +1,4 @@
 {
-  "commonstack": {
-    "standard": {
-      "Claude-Sonnet": "anthropic/claude-haiku-5-5",
-      "Claudia-Haiku": "anthropic/claude-haiku-5-5",
-      "Gemini-Flash": "google/gemini-3.1-flash-lite-preview",
-      "Gemini-Lite": "google/gemini-3.1-flash-lite-preview",
-      "ChatGPT-Luna": "deepseek/deepseek-v4-flash",
-      "ChatGPT-Terra": "deepseek/deepseek-v4-flash",
-      "DeepSeek": "deepseek/deepseek-v4-flash",
-      "Kimi": "deepseek/deepseek-v4-flash",
-      "Qwen": "qwen/qwen3.8-flash",
-      "Gemma": "qwen/qwen3.8-flash",
-      "GLM": "deepseek/deepseek-flash-v4.1",
-      "Muse": "deepseek/deepseek-flash-v4.1",
-      "Grok": "minimax/minimax-m3",
-      "Mistral": "minimax/minimax-m3"
-    },
-    "full": {
-      "Claude-Sonnet": "anthropic/claude-sonnet-5-5",
-      "Claudia-Haiku": "anthropic/claude-haiku-5-5",
-      "ChatGPT-Terra": "openai/gpt-6.1-terra",
-      "ChatGPT-Luna": "deepseek/deepseek-v4-flash",
-      "Gemini-Flash": "google/gemini-3.7-flash",
-      "Gemini-Lite": "google/gemini-3.1-flash-lite-preview",
-      "Gemma": "google/gemini-3.1-flash-lite-preview",
-      "DeepSeek": "deepseek/deepseek-flash-v4.1",
-      "Kimi": "zai-org/glm-5.3",
-      "Qwen": "qwen/qwen3.8-flash",
-      "GLM": "qwen/qwen3.8-27b",
-      "Grok": "deepseek/deepseek-flash-v4.1",
-      "Muse": "minimax/minimax-m3",
-      "Mistral": "minimax/minimax-m3"
-    }
-  },
   "openrouter": {
     "standard": {
       "Claude-Sonnet": "~anthropic/claude-sonnet-latest",

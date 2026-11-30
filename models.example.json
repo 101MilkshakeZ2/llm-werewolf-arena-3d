@@ -1,39 +1,5 @@
 {
   "_note": "Copy this file to models.json and replace the slugs with ones that exist on your provider. Seat names must match the files in sprites/. Optional per provider: \"display\" (seat -> name shown in the browser) and \"fallback\" (model a failing seat moves to).",
-  "commonstack": {
-    "standard": {
-      "Claude-Sonnet": "provider/model-slug",
-      "Claudia-Haiku": "provider/model-slug",
-      "ChatGPT-Terra": "provider/model-slug",
-      "ChatGPT-Luna": "provider/model-slug",
-      "Gemini-Flash": "provider/model-slug",
-      "Gemini-Lite": "provider/model-slug",
-      "Gemma": "provider/model-slug",
-      "DeepSeek": "provider/model-slug",
-      "Kimi": "provider/model-slug",
-      "Qwen": "provider/model-slug",
-      "GLM": "provider/model-slug",
-      "Grok": "provider/model-slug",
-      "Muse": "provider/model-slug",
-      "Mistral": "provider/model-slug"
-    },
-    "full": {
-      "Claude-Sonnet": "provider/model-slug",
-      "Claudia-Haiku": "provider/model-slug",
-      "ChatGPT-Terra": "provider/model-slug",
-      "ChatGPT-Luna": "provider/model-slug",
-      "Gemini-Flash": "provider/model-slug",
-      "Gemini-Lite": "provider/model-slug",
-      "Gemma": "provider/model-slug",
-      "DeepSeek": "provider/model-slug",
-      "Kimi": "provider/model-slug",
-      "Qwen": "provider/model-slug",
-      "GLM": "provider/model-slug",
-      "Grok": "provider/model-slug",
-      "Muse": "provider/model-slug",
-      "Mistral": "provider/model-slug"
-    }
-  },
   "openrouter": {
     "standard": {
       "Claude-Sonnet": "provider/model-slug",

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AI Mafia. Node 18+, zero dependencies. Models: local Ollama, or cloud with --commonstack / --openrouter.
+// AI Mafia. Node 18+, zero dependencies. Models: local Ollama, or cloud with --openrouter (or any OpenAI-compatible server with --api-url).
 // Usage: node mafia.mjs [--players 7 | --names Grok,Kimi,...] [--mafia 2] [--human] [--name Milkshake] [--no-vigilante] [--no-jester]
 //                       [--models a,b,c] [--urgency balanced|full|light] [--discussion 1.75] [--memory | --no-memory]
 //                       [--hide-night] [--no-disguise] [--verbose] [--quiet] [--timeout 68] [--check] [--mock]
@@ -19,11 +19,11 @@ for (let i = 2; i < process.argv.length; i++) {
   if (nx && !nx.startsWith('--')) { args[k] = nx; i++; } else args[k] = true;
 }
 const HOST = process.env.OLLAMA_HOST?.startsWith('http') ? process.env.OLLAMA_HOST : 'http://localhost:11434';
-// Cloud mode: --openrouter or --commonstack (OpenAI-compatible APIs). Key comes from env var or a .env file next to this script.
-const PROVIDER = args.openrouter ? 'openrouter' : args.commonstack ? 'commonstack' : (typeof args['api-url'] === 'string' && args['api-url']) ? 'custom' : null; // --api-url <url>: any OpenAI-compatible service (Together, Groq, Fireworks, a local server...)
+// Cloud mode: --openrouter, or --api-url for any other OpenAI-compatible API. Key comes from env var or a .env file next to this script.
+if (args.commonstack) { console.error('Commonstack support was removed. Use --openrouter (or --api-url <url> for another OpenAI-compatible provider).'); process.exit(1); }
+const PROVIDER = args.openrouter ? 'openrouter' : (typeof args['api-url'] === 'string' && args['api-url']) ? 'custom' : null; // --api-url <url>: any OpenAI-compatible service (Together, Groq, Fireworks, a local server...)
 const PROVIDERS = {
   openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', keyVar: 'OPENROUTER_API_KEY' },
-  commonstack: { url: 'https://api.commonstack.ai/v1/chat/completions', keyVar: 'COMMONSTACK_API_KEY' },
 };
 if (PROVIDER === 'custom') PROVIDERS.custom = { url: args['api-url'], keyVar: typeof args['api-key-env'] === 'string' && args['api-key-env'] ? args['api-key-env'] : 'CUSTOM_API_KEY' }; // key from that environment variable or .env; models go in models.json under "custom" or --models a,b,c
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -39,7 +39,7 @@ if (PROVIDER) {
       if (m && m[1] === PROVIDERS[PROVIDER].keyVar && !API_KEY) API_KEY = m[2].replace(/^["']|["']$/g, '');
     }
   } catch {}
-  try { // models.json: { "openrouter": { "standard": {"Astra": "slug", ...}, "discount": {...} }, "commonstack": {...} }
+  try { // models.json: { "openrouter": { "standard": {"Astra": "slug", ...}, "discount": {...} } }
     const pc = JSON.parse(fs.readFileSync(new URL('./models.json', import.meta.url), 'utf8'))[PROVIDER] || {};
     const tierOf = k => !['display', 'fallback'].includes(k);
     if (pc.standard || pc.discount) { // tiers: --tier picks one; a provider without that tier uses its standard roster
@@ -72,7 +72,7 @@ const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { cons
 // Two model profiles locally: default = Qwen pair; --fast = tiny models + an LFM "formatter" that repairs broken answers.
 const FAST = !!args.fast;
 const MOCK = !!args.mock;
-const DEFAULT_MODELS = PROVIDER === 'commonstack' ? 'anthropic/claude-haiku-5-5,google/gemini-3.1-flash-lite-preview' : PROVIDER === 'openrouter' ? 'anthropic/claude-haiku-5.5,google/gemini-3.1-flash-lite-preview' : FAST ? 'qwen2.5:0.5b,gemma3:270m' : 'qwen2.5:1.5b,qwen3:1.7b';
+const DEFAULT_MODELS = PROVIDER === 'openrouter' ? 'anthropic/claude-haiku-5.5,google/gemini-3.1-flash-lite-preview' : FAST ? 'qwen2.5:0.5b,gemma3:270m' : 'qwen2.5:1.5b,qwen3:1.7b';
 const parseModels = t => String(t || '').split(',').map(s => s.trim()).filter(Boolean);
 let MODELS = parseModels(typeof args.models === 'string' ? args.models : DEFAULT_MODELS);
 let MODEL_OVERRIDE = {}; // per-player model chosen on the setup screen
@@ -477,7 +477,7 @@ const fastestModel = () => {
   return c.sort((a, b) => (pricey(a) - pricey(b)) || ((avgMs(a) - avgMs(b)) || 0))[0] || inPlay()[0];
 };
 const NO_SYSTEM = new Set(); // models that reject the system/developer role
-// models.json may hold "prices": { "slug": [USD per 1M tokens in, out] }: the end-of-game summary then shows an estimated cost (Commonstack does not report cost itself)
+// models.json may hold "prices": { "slug": [USD per 1M tokens in, out] }: the end-of-game summary then shows an estimated cost (a custom server does not report cost itself)
 let PRICES = {}; try { PRICES = JSON.parse(fs.readFileSync(new URL('./models.json', import.meta.url), 'utf8')).prices || {}; } catch {}
 // --think low: ask reasoning models to think less (cheaper and faster). Off by default. Sent in several common spellings; a model or gateway that rejects them is retried without.
 const THINK = args.think === 'low' || args.think === 'minimal' || args.think === 'off' ? String(args.think) : '';
@@ -487,7 +487,7 @@ const REQUEST_TIMEOUT_MS = (+args.timeout || 68) * 1000; // --timeout 60 to allo
 // --max-rpm 12: never send more than that many requests a minute (for free tiers with a requests-per-minute cap). Calls queue up and go out evenly spaced, so parallel seats just wait their turn.
 const MAX_RPM = Math.max(0, +args['max-rpm'] || 0); let nextSlot = 0;
 const rateGate = async () => { if (!MAX_RPM) return; const now = Date.now(), at = Math.max(now, nextSlot); nextSlot = at + 60000 / MAX_RPM; if (at > now) await sleep(at - now); };
-// OpenAI-compatible cloud call (OpenRouter / Commonstack)
+// OpenAI-compatible cloud call (OpenRouter or a custom server)
 async function llmRemote(model, system, user, { json, maxTokens, temp }, stats = {}) {
   const url = process.env.MAFIA_API_URL || PROVIDERS[PROVIDER].url;
   const merged = [{ role: 'user', content: `${system}\n\n${user}` }];
