@@ -83,6 +83,13 @@ const DISPLAY = { 'ChatGPT-Luna': 'ChatGPT-6 Luna', 'ChatGPT-Terra': 'ChatGPT-6.
   'Gemini-Flash': 'Gemini 3.8 Flash', 'Gemini-Lite': 'Gemini 3.5 Lite', Gemma: 'Gemma 4', Grok: 'Grok 4.7', Kimi: 'Kimi K3.1', Mistral: 'Mistral 4', Muse: 'Muse 1.3', Qwen: 'Qwen 3.8' };
 for (const [k, v] of Object.entries(PROVIDER_DISPLAY)) if (typeof v === 'string' && v.trim()) DISPLAY[k] = v.trim(); // models.json "display" for this provider wins
 const NAME_OK = n => /^[A-Za-z][A-Za-z0-9-]{1,19}$/.test(n);
+// The AIs only know the seat names ("Gemini-Flash"); you may type the display name ("Gemini 4 Hydrogen"). This turns display names back into seat names for what the AIs READ and for your vote picks. What is shown on screen stays exactly as typed.
+const fromDisplay = t => {
+  const pairs = Object.entries(DISPLAY).filter(([k, v]) => v && v !== k).sort((a, b) => b[1].length - a[1].length);
+  let o = String(t);
+  for (const [k, v] of pairs) o = o.replace(new RegExp('(?<![\\w-])' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), k);
+  return o;
+};
 
 // ---------- long-term memory store, curation and therapy (self-contained so it also works from the setup screen) ----------
 function learnOn() { return !args['no-learn'] && !(args.learn === false) && (args.learn === true || args.learn === 'on' || !!PROVIDER); } // cloud: on by default; mock/local: only with --learn
@@ -717,7 +724,8 @@ async function choose(p, options, task, { allowSkip = false, night = false } = {
   if (p.human) {
     for (;;) {
       if (rlClosed && !WEB) return allowSkip ? 'SKIP' : names[rnd(names.length)]; // keyboard input is gone: don't wait forever
-      const a = await ask(C.cyan(`${task}\n  Options: ${names.join(', ')}${allowSkip ? ', SKIP' : ''}\n  > `), { kind: 'choose', task, options: [...names, ...(allowSkip ? ['SKIP'] : [])] });
+      let a = await ask(C.cyan(`${task}\n  Options: ${names.join(', ')}${allowSkip ? ', SKIP' : ''}\n  > `), { kind: 'choose', task, options: [...names, ...(allowSkip ? ['SKIP'] : [])] });
+      a = fromDisplay(a); // you may type 'Gemini 4 Hydrogen' for the seat 'Gemini-Flash'
       if (allowSkip && /^skip$/i.test(a)) return 'SKIP';
       const m = names.find(n => n.toLowerCase() === a.toLowerCase());
       if (m) return m;
@@ -798,7 +806,7 @@ const tidy = t => {
 };
 function say(p, text) {
   const plain = `${p.name}: ${text}`;
-  if (p.human) { g.log.push(DISGUISE ? `${p.name}: ${tidy(text)}` : plain); g.transcript.push({ t: 'public', line: plain }); if (WEB) { webEmit({ t: 'line', text: C.bold(p.name) + ': ' + text }); if (lastFromWeb) _log(C.bold(p.name) + ': ' + text); } } // already on screen as you typed it
+  if (p.human) { g.log.push(DISGUISE ? `${p.name}: ${tidy(fromDisplay(text))}` : `${p.name}: ${fromDisplay(text)}`); g.transcript.push({ t: 'public', line: plain }); if (WEB) { webEmit({ t: 'line', text: C.bold(p.name) + ': ' + text }); if (lastFromWeb) _log(C.bold(p.name) + ': ' + text); } } // already on screen as you typed it
   else { pub(`${C.bold(p.name)}: ${text}`); g.log[g.log.length - 1] = plain; } // model-facing log stays uncolored
   const m = text.match(/\bI(?:['’]m| am)(?: the)? (Doctor|Sheriff|Vigilante)\b/i);
   if (m) g.claims[p.name] = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
