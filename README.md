@@ -82,6 +82,7 @@ Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your envi
 --provider-sort throughput|price|latency   OpenRouter only: which of a model's hosts to prefer
 --api-url URL --api-key-env VAR   any OpenAI-compatible service (Together, Groq, Fireworks, a local server...). The key comes from that environment variable or .env (default CUSTOM_API_KEY); list models with --models a,b,c or under "custom" in models.json
 --max-rpm 12                cap requests per minute (for free tiers with a rate limit); calls queue and go out evenly spaced
+--no-why                  skip the second "WHY" prompt for night actions (the Doctor, Sheriff, Vigilante and a lone Mafia normally explain their choice)
 --no-postgame               skip the post-game discussion
 --tier full                 use another tier from models.json (OpenRouter only has "standard")
 --web [--port 3000] [--spectate] [--no-open]

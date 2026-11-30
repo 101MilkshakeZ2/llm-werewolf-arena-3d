@@ -551,9 +551,9 @@ function townFeed(t){
   if (/^-+ VOTE -+$/.test(t)) { go('day'); T.votes = {}; T.speaker = null; T.text = 'Time to vote!'; return; }
   if (/^\[Mafia\] submitted:/.test(t)) { go('mafia'); T.speaker = null; T.text = 'The Mafia have chosen their target.'; return; }
   if ((m = t.match(/^\[Mafia\] ([\w-]+): (.+)$/))) { go('mafia'); T.speaker = m[1]; T.text = m[2]; return; }
-  if ((m = t.match(/^\[Doctor ([\w-]+)\] protects ([\w-]+)/))) { go('doctor'); T.actor = T.speaker = m[1]; T.target = m[2]; T.text = `${m[1]} protects ${m[2]} tonight.`; return; }
-  if ((m = t.match(/^\[Sheriff ([\w-]+)\] checks ([\w-]+): (.+)$/))) { go('sheriff'); T.actor = T.speaker = m[1]; T.target = m[2]; T.text = `${m[2]} is: ${m[3]}.`; return; }
-  if ((m = t.match(/^\[Vigilante ([\w-]+)\] (.+)$/))) { go('vigilante'); T.actor = T.speaker = m[1]; T.target = (m[2].match(/shoots ([\w-]+)/) || [])[1] || null; T.text = `${m[1]} ${m[2]}.`; return; }
+  if ((m = t.match(/^\[Doctor ([\w-]+)\] (?:protects ([\w-]+)|I decided to protect ([\w-]+)\.\s*(.*))$/))) { go('doctor'); T.actor = T.speaker = m[1]; T.target = m[2] || m[3]; T.text = m[4] ? `I decided to protect ${T.target}. ${m[4]}` : `${m[1]} protects ${T.target} tonight.`; return; }
+  if ((m = t.match(/^\[Sheriff ([\w-]+)\] (?:checks ([\w-]+): (.+)|I need to investigate ([\w-]+)\.\s*(.*?)\s*Result: (.+))$/))) { go('sheriff'); T.actor = T.speaker = m[1]; T.target = m[2] || m[4]; T.text = m[2] ? `${m[2]} is: ${m[3]}.` : `I need to investigate ${m[4]}. ${m[5]} Result: ${m[6]}.`; return; }
+  if ((m = t.match(/^\[Vigilante ([\w-]+)\] (.+)$/))) { go('vigilante'); T.actor = T.speaker = m[1]; T.target = (m[2].match(/shoots ([\w-]+)/) || m[2].match(/([\w-]+) is going down/) || [])[1] || null; T.text = /^(shoots|holds fire)/.test(m[2]) ? `${m[1]} ${m[2]}.` : m[2]; return; }
   if ((m = t.match(/^([\w-]+) votes ([\w-]+)(?: [—-] (.*))?$/)) && pk(m[1])) {
     go('day'); T.votes[m[1]] = m[2]; T.speaker = m[1]; T.text = `${m[1]} votes ${m[2]}${m[3] ? ' — ' + m[3] : ''}`; return; }
   if ((m = t.match(/^([\w-]+) died\.$/))) { go('day'); T.speaker = null; T.text = t; return; }

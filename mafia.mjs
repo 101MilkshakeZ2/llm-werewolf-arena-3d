@@ -804,6 +804,24 @@ function say(p, text) {
   if (m) g.claims[p.name] = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
 }
 
+// ---------- night actions: WHO is chosen first (the old prompt), then a second prompt asks WHY ----------
+// The pair is shown as one private line in the role's own voice, e.g. "I need to investigate X. <reason>".
+const WHY_EXAMPLE = {
+  Sheriff: 'DeepSeek defended the confirmed Mafia Claude Sonnet. Defending the confirmed Mafia is highly suspect.',
+  Doctor: 'ChatGPT claimed Sheriff and caught Gemini. As the confirmed Sheriff, they are the most likely target for the Mafia tonight.',
+  Shoot: 'Grok is the only uncleared player left. With one Mafia remaining, this is the shot that wins the game for town.',
+  Hold: 'No hard info or claims make any shot risky. If I shoot I have a high chance of hitting NOT MAFIA.',
+  Mafia: 'Mistral is the confirmed Sheriff and the Doctor is dead. If the Sheriff checks me we lose.',
+};
+async function whyLine(p, kind, who, what) {
+  if (p.human || args['no-why']) return '';
+  const prompt = `${ctx(p)}\n\nNight ${g.night}. You are the ${p.role}. ${what}\nYour choice: ${who}.\nNow explain WHY in 2 or 3 sentences. Point to specific things that happened or were said (who defended whom, who claimed what, how people voted, who is cleared or dead). Do not just repeat the name. Plain text only: no JSON, no name prefix, no "I choose". Example of the right style: "${WHY_EXAMPLE[kind]}"`;
+  const out = await llm(p.model, sys(p), prompt, { maxTokens: 120, temp: 0.6, label: p.name, mock: () => 'Mock reason: they looked suspicious.' });
+  let t = String(out || '').replace(/^["'\s]+|["'\s]+$/g, '').replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 420).replace(/^(.{40,}[.!?])\s[^.!?]*$/, '$1');
+  if (!t || t === '...' || OFFCHAR.test(t)) return '';
+  return /[.!?]$/.test(t) ? t : t + '.';
+}
+
 // ---------- phases ----------
 async function night() {
   g.night++; inNight = true;
@@ -826,6 +844,10 @@ async function night() {
   // each submits a target; the most-named target dies (a tie is broken at random)
   const votes = [];
   for (const m of mafias) votes.push(await choose(m, townTargets, mafias.length > 1 ? 'Choose your kill target for tonight: pick the name your team settled on in the Mafia chat.' : `Choose your kill target for tonight.${first}`, { night: true }));
+  if (mafias.length === 1 && !mafias[0].human && votes[0]) { // only a LONE Mafia explains himself: with a team, the Mafia chat above already does
+    const r = await whyLine(mafias[0], 'Mafia', votes[0], 'You are the last Mafia alive. Pick the kill that keeps you safest.');
+    if (r) { mafiaSay(`[Mafia] ${mafias[0].name}: ${r} Tonight, ${votes[0]} dies.`); mafias[0].notes.push(`Night ${g.night}: you chose to kill ${votes[0]}. ${r}`); }
+  }
   const tally = {}; for (const v of votes) if (v) tally[v] = (tally[v] || 0) + 1;
   const top = Math.max(0, ...Object.values(tally)); const tied = Object.keys(tally).filter(n => tally[n] === top);
   const killTarget = tied.length ? byName(tied[rnd(tied.length)]) : null;
@@ -839,7 +861,9 @@ async function night() {
     saved = byName(await choose(doc, al.filter(p => p.name !== g.lastProtect), 'Choose who to protect tonight (not the same player as last night).'));
     g.lastProtect = saved.name;
     doc.notes.push(`Night ${g.night}: you protected ${saved.name}.`);
-    priv(`[Doctor ${doc.name}] protects ${saved.name}`, doc.name);
+    const r = await whyLine(doc, 'Doctor', saved.name, 'You protect one player from tonight\'s Mafia kill.');
+    priv(r ? `[Doctor ${doc.name}] I decided to protect ${saved.name}. ${r}` : `[Doctor ${doc.name}] protects ${saved.name}`, doc.name);
+    if (r) doc.notes.push(`Why: ${r}`);
   }
   // Sheriff
   const sh = al.find(p => p.role === 'Sheriff');
@@ -850,7 +874,8 @@ async function night() {
     const res = isMafia(t) ? 'Mafia' : 'Not Mafia';
     sh.known[t.name] = res;
     sh.notes.push(`Night ${g.night}: you investigated ${t.name} → ${res}.`);
-    priv(`[Sheriff ${sh.name}] checks ${t.name}: ${res}`, sh.name);
+    const r = await whyLine(sh, 'Sheriff', t.name, 'You investigate one player tonight.');
+    priv(`[Sheriff ${sh.name}] ${r ? `I need to investigate ${t.name}. ${r} ` : `checks ${t.name}: `}Result: ${res}`, sh.name);
   }
   // Vigilante: one shot, never Night 1
   let shot = null;
@@ -877,9 +902,9 @@ async function night() {
       j ||= {};
       const t = opts.find(o => String(j.target).toLowerCase().includes(o.name.toLowerCase()));
       if (t && Number(j.confidence) >= need) c = t.name;
-      else priv(`[Vigilante ${vig.name}] holds fire${t ? `: top suspect ${t.name}, confidence ${Number(j.confidence) || '?'}/10, needed ${need}` : ': named no one'}`, vig.name); // so you can see WHY the shot is not used
+      else { const r = await whyLine(vig, 'Hold', 'Hold Fire', `You have one shot and decided NOT to use it tonight${t ? ` (your top suspect was ${t.name}, but you are only ${Number(j.confidence) || '?'}/10 sure)` : ''}.`); priv(`[Vigilante ${vig.name}] ${r ? r + ' I\'ll hold my fire for now.' : 'holds fire'}${t ? ` (top suspect ${t.name}, confidence ${Number(j.confidence) || '?'}/10, needed ${need})` : ''}`, vig.name); } // so you can see WHY the shot is not used
     }
-    if (c !== 'SKIP' && byName(c)) { shot = byName(c); g.vigUsed = true; vig.notes.push(`Night ${g.night}: you used your one shot on ${shot.name}.`); priv(`[Vigilante ${vig.name}] shoots ${shot.name}`, vig.name); }
+    if (c !== 'SKIP' && byName(c)) { shot = byName(c); g.vigUsed = true; vig.notes.push(`Night ${g.night}: you used your one shot on ${shot.name}.`); const r = await whyLine(vig, 'Shoot', shot.name, 'You are using your one and only shot tonight.'); priv(r ? `[Vigilante ${vig.name}] ${r} I'm taking the shot. ${shot.name} is going down.` : `[Vigilante ${vig.name}] shoots ${shot.name}`, vig.name); }
   }
 
   // Resolve
@@ -1139,12 +1164,12 @@ const isSkip = s => /^\/?skip$/i.test(String(s).trim());
 async function postGame(win) {
   if (args['no-postgame']) return;
   skipTalk = false; inTalk = true;
-  const label = human ? 'TRASH TALK' : 'DISCUSSION';
+  const label = 'TRASH TALK';
   pub(C.yel(`\n===== POST GAME ${label} =====`));
   g.transcript.push({ t: 'public', line: `(Everyone speaks exactly once.)` });
   const reveal = players.map(p => `${p.name}=${p.role}${p.alive ? '' : ' (dead)'}`).join(', ');
   const mafiaTail = g.mafiaLog.length ? `\nThe Mafia's private night chat (now public):\n${g.mafiaLog.slice(-12).join('\n')}` : '';
-  const situation = `POST GAME DISCUSSION. The game is over and ${winText(win)} won. All roles are now revealed: ${reveal}.${mafiaTail}\nEveryone gets exactly ONE message, so make it count: say what you were really thinking, credit or call out a play, admit a mistake, or tell the table what you would do differently. You may talk about your real role now. Stay in character.`;
+  const situation = `POST GAME TRASH TALK. The game is over and ${winText(win)} won. All roles are now revealed: ${reveal}.${mafiaTail}\nThis is TRASH TALK: banter, roast, brag, taunt, tease, gloat, or laugh at yourself. Be funny and a little savage (friendly rivalry, never cruel). Name names and call out specific plays, lies, and mistakes from this game. Everyone gets exactly ONE message, so make it a good one: 2 or 3 punchy sentences, not a one-liner and not a speech. You may talk about your real role now. Stay in character.`;
   queued.length > 1 && queued.splice(1); qsync();
   for (const p of shuffle([...players])) {
     const si = queued.findIndex(isSkip); if (si >= 0) { queued.splice(si, 1); qsync(); skipTalk = true; }
