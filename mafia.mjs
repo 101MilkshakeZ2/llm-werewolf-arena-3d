@@ -875,7 +875,7 @@ async function night() {
     sh.known[t.name] = res;
     sh.notes.push(`Night ${g.night}: you investigated ${t.name} → ${res}.`);
     const r = await whyLine(sh, 'Sheriff', t.name, 'You investigate one player tonight.');
-    priv(`[Sheriff ${sh.name}] ${r ? `I need to investigate ${t.name}. ${r} ` : `checks ${t.name}: `}Result: ${res}`, sh.name);
+    priv(`[Sheriff ${sh.name}] I need to investigate ${t.name}. ${r ? r + ' ' : ''}${res === 'Mafia' ? `${t.name}... is Mafia. I knew it!` : `${t.name} is not Mafia.`}`, sh.name); // the result is announced in the night, in the Sheriff's own voice
   }
   // Vigilante: one shot, never Night 1
   let shot = null;

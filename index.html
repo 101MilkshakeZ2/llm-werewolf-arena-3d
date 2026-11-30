@@ -284,7 +284,7 @@ function renderOne(line, kind){
     const r = document.createElement('span'); r.className='dim'; r.textContent = m[3];
     d.append(w, ' votes ', v, r); stamp(d, m[1]);
   }
-  else { d.innerHTML = a.html; for (const id of Object.keys(DISP).sort((x, y) => y.length - x.length)) d.innerHTML = d.innerHTML.split(id).join(esc(DISP[id])); if (a.flags.includes('2') || kind === 'private') d.classList.add('dim'); if (kind === 'mafia') d.classList.add('red'); }
+  else { d.innerHTML = dnText(a.html, esc); if (a.flags.includes('2') || kind === 'private') d.classList.add('dim'); if (kind === 'mafia') d.classList.add('red'); }
   log.append(d);
   if (mode === 'replay') { if ((m = t.match(/^([\w-]+) died\.$/)) || (m = t.match(/^([\w-]+) is executed/))) { const p = (info?.players || []).find(q => q.name === m[1]); if (p) { p.alive = false; drawRoster(info.players); } } }
 }
@@ -531,7 +531,12 @@ function shade(h, f){ const [r, g, b] = hexRgb(h); return f <= 1 ? rgbs(r * f, g
 const R = (x, y, w, h, c) => { cx.fillStyle = c; cx.fillRect(x, y, w, h); };
 const rr = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }; // fixed pseudo-random numbers, so scenery never flickers
 const pk = n => T.players.find(p => p.name === n);
-const dnText = s => { let o = String(s); for (const id of Object.keys(DISP).sort((a, b) => b.length - a.length)) o = o.split(id).join(DISP[id]); return o; };
+const dnText = (s, esc2) => { // one pass: a seat id becomes its display name, but text that ALREADY says the display name ('DeepSeek 4.1') is left alone, so it never turns into 'DeepSeek 4.1 4.1'
+  const keys = [...new Set([...Object.keys(DISP), ...Object.values(DISP)])].filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!keys.length) return String(s);
+  const re = new RegExp('(?<![\\w-])(' + keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w-])', 'g');
+  return String(s).replace(re, k => DISP[k] !== undefined ? (esc2 ? esc2(DISP[k]) : DISP[k]) : k);
+};
 
 function townRoster(players){
   const by = {}; for (const o of T.players) by[o.name] = o;
@@ -552,7 +557,7 @@ function townFeed(t){
   if (/^\[Mafia\] submitted:/.test(t)) { go('mafia'); T.speaker = null; T.text = 'The Mafia have chosen their target.'; return; }
   if ((m = t.match(/^\[Mafia\] ([\w-]+): (.+)$/))) { go('mafia'); T.speaker = m[1]; T.text = m[2]; return; }
   if ((m = t.match(/^\[Doctor ([\w-]+)\] (?:protects ([\w-]+)|I decided to protect ([\w-]+)\.\s*(.*))$/))) { go('doctor'); T.actor = T.speaker = m[1]; T.target = m[2] || m[3]; T.text = m[4] ? `I decided to protect ${T.target}. ${m[4]}` : `${m[1]} protects ${T.target} tonight.`; return; }
-  if ((m = t.match(/^\[Sheriff ([\w-]+)\] (?:checks ([\w-]+): (.+)|I need to investigate ([\w-]+)\.\s*(.*?)\s*Result: (.+))$/))) { go('sheriff'); T.actor = T.speaker = m[1]; T.target = m[2] || m[4]; T.text = m[2] ? `${m[2]} is: ${m[3]}.` : `I need to investigate ${m[4]}. ${m[5]} Result: ${m[6]}.`; return; }
+  if ((m = t.match(/^\[Sheriff ([\w-]+)\] (?:checks ([\w-]+): (.+)|I need to investigate ([\w-]+)\.\s*(.*))$/))) { go('sheriff'); T.actor = T.speaker = m[1]; T.target = m[2] || m[4]; T.text = m[2] ? `${m[2]} is: ${m[3]}.` : `I need to investigate ${m[4]}. ${m[5]}`; return; }
   if ((m = t.match(/^\[Vigilante ([\w-]+)\] (.+)$/))) { go('vigilante'); T.actor = T.speaker = m[1]; T.target = (m[2].match(/shoots ([\w-]+)/) || m[2].match(/([\w-]+) is going down/) || [])[1] || null; T.text = /^(shoots|holds fire)/.test(m[2]) ? `${m[1]} ${m[2]}.` : m[2]; return; }
   if ((m = t.match(/^([\w-]+) votes ([\w-]+)(?: [—-] (.*))?$/)) && pk(m[1])) {
     go('day'); T.votes[m[1]] = m[2]; T.speaker = m[1]; T.text = `${m[1]} votes ${m[2]}${m[3] ? ' — ' + m[3] : ''}`; return; }
@@ -629,7 +634,7 @@ function wrap(text, maxW){
 function subtitle(){
   if (!T.text) return;
   const fs = Math.max(14, Math.min(28, H * 0.042)); cx.font = `600 ${fs}px sans-serif`;
-  const lines = wrap(dnText(T.text), W * 0.8).slice(0, 4), lh = fs * 1.3; let y = H - 22 - (lines.length - 1) * lh;
+  const lines = wrap(T.speaker && T.speaker === me ? String(T.text) : dnText(T.text), W * 0.8).slice(0, 4), lh = fs * 1.3; let y = H - 22 - (lines.length - 1) * lh;
   for (const l of lines) { outlined(l, W / 2, y, fs, '#ffffff', 600); y += lh; }
 }
 function windows(x, y, w, h, night, seed){
