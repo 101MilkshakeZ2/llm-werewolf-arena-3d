@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>AI MAFIA - compare bodies</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--line:#2b3340;--txt:#d7dde5;--dim:#8793a3;--acc:#7ee787}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.4 ui-monospace,Consolas,monospace}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+  header b{color:var(--acc);letter-spacing:1px}
+  header label{color:var(--dim);cursor:pointer}
+  header a,.btn{color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px;text-decoration:none;cursor:pointer;font:inherit}
+  #status{color:var(--dim);margin-left:auto}
+  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;padding:16px 18px 40px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+  .card.picked{border-color:var(--acc)}
+  .card canvas{width:100%;aspect-ratio:1/1;display:block;background:radial-gradient(circle at 50% 35%,#222c3a,#10151d)}
+  .meta{padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+  .nm{display:flex;justify-content:space-between;gap:8px}
+  .nm span:last-child{color:var(--dim)}
+  select{background:#0d1117;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:5px;font:inherit;width:100%}
+  .tag{color:var(--acc);min-height:1.4em}
+  #seats{padding:0 18px 20px;color:var(--dim)}
+  #seats span{display:inline-block;margin:2px 10px 2px 0}
+  #seats .on{color:var(--acc)}
+</style></head><body>
+<header>
+  <b>AI MAFIA: COMPARE BODIES</b>
+  <label><input type="checkbox" id="spin" checked> spin</label>
+  <label><input type="checkbox" id="wire"> wireframe</label>
+  <label><input type="checkbox" id="tint" checked> colour tint</label>
+  <button class="btn" id="clear">clear all picks</button>
+  <a href="/">back to the game</a>
+  <span id="status">loading…</span>
+</header>
+<div id="seats"></div>
+<div id="grid"></div>
+<script src="/three.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const COLORS = ['#7ec8ff','#ffb86b','#ff7b72','#7ee787','#d2a8ff','#f2cc60','#56d4dd','#ff9bce','#a5d6a7','#90caf9'];
+let files = [], seats = [], assign = {}, cards = [];
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+const S = 360; renderer.setSize(S, S, false); renderer.setPixelRatio(1);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+cam.position.set(0, 0.62, 2.9); cam.lookAt(0, 0.5, 0);
+scene.add(new THREE.HemisphereLight(0xdde8ff, 0x303848, 0.9));
+const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(2, 3, 3); scene.add(key);
+const rim = new THREE.DirectionalLight(0x6fa8ff, 0.6); rim.position.set(-3, 1, -2); scene.add(rim);
+const pivot = new THREE.Group(); scene.add(pivot);
+const mat = new THREE.MeshStandardMaterial({ color: 0xaab4c4, roughness: 0.55, metalness: 0.25, flatShading: true });
+
+function save(){ fetch('/bodies/assign', { method: 'POST', body: JSON.stringify({ assign }) }).then(() => { $('status').textContent = 'saved'; setTimeout(draw, 10); }).catch(() => { $('status').textContent = 'could not save (is the game running?)'; }); }
+function seatOf(file){ return Object.keys(assign).find(s => assign[s] === file) || ''; }
+function draw(){
+  for (const c of cards) { const s = seatOf(c.file); c.tag.textContent = s ? '→ ' + s : ''; c.el.classList.toggle('picked', !!s); c.sel.value = s; }
+  $('seats').innerHTML = 'Seats: ' + seats.map(s => `<span class="${assign[s] ? 'on' : ''}">${s}${assign[s] ? ' = ' + assign[s].replace(/\.json$/, '') : ''}</span>`).join('');
+  const left = seats.filter(s => !assign[s]).length; $('status').textContent = left ? `${seats.length - left}/${seats.length} seats picked` : 'every seat has a body';
+}
+function build(file, data){
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(data.v), 3));
+  g.setIndex(data.f); g.computeVertexNormals();
+  return new THREE.Mesh(g, mat);
+}
+async function init(){
+  try { files = (await (await fetch('/bodies/list')).json()); } catch { files = []; }
+  try { seats = (await (await fetch('/sprites')).json()).map(f => f.replace(/\.[^.]+$/, '')).filter(n => n && n.toLowerCase() !== 'human').sort((a, b) => a.localeCompare(b)); } catch { seats = []; }
+  try { assign = (await (await fetch('/bodies/assign')).json()).assign || {}; } catch { assign = {}; }
+  const grid = $('grid');
+  for (const file of files) {
+    const el = document.createElement('div'); el.className = 'card';
+    const cv = document.createElement('canvas'); cv.width = cv.height = S; cv.title = 'move the mouse over it to turn it';
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const nm = document.createElement('div'); nm.className = 'nm'; nm.innerHTML = `<span>${file.replace(/\.json$/, '')}</span><span></span>`;
+    const sel = document.createElement('select'); sel.innerHTML = `<option value="">(nobody yet)</option>` + seats.map(s => `<option value="${s}">${s}</option>`).join('');
+    const tag = document.createElement('div'); tag.className = 'tag';
+    meta.append(nm, sel, tag); el.append(cv, meta); grid.append(el);
+    const c = { file, el, cv, sel, tag, ctx: cv.getContext('2d'), mesh: null, rot: Math.random() * 6, hover: null, w: 0.6, wl: nm.lastChild };
+    cv.onmousemove = e => { const r = cv.getBoundingClientRect(); c.hover = ((e.clientX - r.left) / r.width - 0.5) * 7; };
+    cv.onmouseleave = () => { c.hover = null; };
+    sel.onchange = () => { for (const s of Object.keys(assign)) if (assign[s] === file) delete assign[s]; if (sel.value) assign[sel.value] = file; save(); draw(); };
+    cards.push(c);
+    fetch('/bodies/' + encodeURIComponent(file)).then(r => r.json()).then(d => { c.mesh = build(file, d); c.w = d.w; c.wl.textContent = `${(d.f.length / 3) | 0} tris`; });
+  }
+  if (!files.length) $('grid').textContent = 'No body files found in the bodies folder.';
+  draw(); requestAnimationFrame(loop);
+}
+$('clear').onclick = () => { assign = {}; save(); draw(); };
+let last = 0;
+function loop(t){
+  requestAnimationFrame(loop);
+  if (t - last < 33) return; const dt = (t - last) / 1000; last = t;
+  mat.wireframe = $('wire').checked;
+  cards.forEach((c, i) => {
+    if (!c.mesh) return;
+    if (c.hover != null) c.rot = c.hover; else if ($('spin').checked) c.rot += dt * 0.8;
+    const s = seatOf(c.file), idx = seats.indexOf(s);
+    mat.color.set($('tint').checked && s ? COLORS[idx % COLORS.length] : '#aab4c4');
+    pivot.clear(); c.mesh.rotation.y = c.rot; pivot.add(c.mesh);
+    cam.position.z = 2.9 + Math.max(0, c.w - 0.7) * 1.5;
+    renderer.render(scene, cam); c.ctx.clearRect(0, 0, S, S); c.ctx.drawImage(renderer.domElement, 0, 0);
+  });
+}
+init();
+</script></body></html>

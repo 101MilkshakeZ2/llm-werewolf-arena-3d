@@ -363,6 +363,16 @@ if (WEB) {
     const skinsDir = new URL('./skins/', import.meta.url), listSkins = () => { try { return fs.readdirSync(skinsDir).filter(f => /\.png$/i.test(f)); } catch { return []; } };
     if (req.method === 'GET' && path === '/skinlist') return sendJSON(res, 200, listSkins());
     if (req.method === 'GET' && path.startsWith('/skins/')) { let f = ''; try { f = decodeURIComponent(path.slice(7)); } catch {} if (!f || !listSkins().includes(f)) return void res.writeHead(404).end('not found'); try { return void res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).end(fs.readFileSync(new URL(f, skinsDir))); } catch { return void res.writeHead(404).end('not found'); } }
+    // Body models (STL files turned into light meshes in the bodies folder) and the page to compare them side by side. assign.json = which seat gets which body.
+    const bodiesDir = new URL('./bodies/', import.meta.url), listBodies = () => { try { return fs.readdirSync(bodiesDir).filter(f => /\.json$/i.test(f) && f !== 'assign.json').sort((a, b) => a.localeCompare(b)); } catch { return []; } };
+    if (req.method === 'GET' && path === '/bodies.html') { try { return void res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(fs.readFileSync(new URL('./bodies.html', import.meta.url))); } catch { return void res.writeHead(404).end('bodies.html is missing'); } }
+    if (req.method === 'GET' && path === '/bodies/list') return sendJSON(res, 200, listBodies());
+    if (req.method === 'GET' && path === '/bodies/assign') { try { return sendJSON(res, 200, JSON.parse(fs.readFileSync(new URL('./assign.json', bodiesDir), 'utf8'))); } catch { return sendJSON(res, 200, { assign: {} }); } }
+    if (req.method === 'POST' && path === '/bodies/assign') return readBody(req, j => { try { const a = {}; for (const [k, v] of Object.entries(j?.assign || {})) if (typeof v === 'string' && listBodies().includes(v)) a[String(k).slice(0, 40)] = v; fs.mkdirSync(bodiesDir, { recursive: true }); fs.writeFileSync(new URL('./assign.json', bodiesDir), JSON.stringify({ assign: a }, null, 2)); sendJSON(res, 200, { ok: true }); } catch (e) { sendJSON(res, 500, { ok: false, error: String(e.message || e) }); } });
+    if (req.method === 'GET' && path.startsWith('/bodies/')) { // only files that are really in the folder (no path tricks)
+      const f = decodeURIComponent(path.slice(8)); if (!listBodies().includes(f)) return void res.writeHead(404).end('not found');
+      try { return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=3600' }).end(fs.readFileSync(new URL('./' + encodeURIComponent(f), bodiesDir))); } catch { return void res.writeHead(404).end('not found'); }
+    }
     if (req.method === 'GET' && path === '/sprites') return sendJSON(res, 200, listSprites());
     if (req.method === 'GET' && path.startsWith('/sprites/')) { // only files that are really in the folder (no path tricks)
       let f = ''; try { f = decodeURIComponent(path.slice(9)); } catch {}
