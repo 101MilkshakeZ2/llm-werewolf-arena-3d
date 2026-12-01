@@ -124,9 +124,18 @@ const emptyLT = name => ({ name, games: 0, nextId: 1, items: [], others: {} });
 function saveLT(m) { try { fs.mkdirSync(memDir, { recursive: true }); fs.writeFileSync(memFile(m.name), JSON.stringify(m, null, 2)); } catch {} }
 function listLT() { try { return fs.readdirSync(memDir).filter(f => f.endsWith('.json')).map(f => f.replace(/\.json$/, '')); } catch { return []; } }
 // The AI answers with edits to its numbered list (add / drop / merge), not a rewrite, so old lessons survive unless it deliberately drops them.
-async function curate(m, context, src, callFn, validNames) {
+// The example lesson in the prompt used to always be a Mafia one, and small models copied it ("As Mafia I..." from a Villager or a Sheriff). Now the example matches the role the AI really had.
+const LESSON_EG = {
+  Mafia: 'As Mafia I got caught because I defended my partner too fast, so next time I will vote against them early.',
+  Villager: 'As Villager I joined a loud wagon without asking the accuser for evidence, so next time I will ask for it first.',
+  Sheriff: 'As Sheriff I claimed too late and nobody believed my check, so next time I will claim as soon as I have a result.',
+  Doctor: 'As Doctor I protected myself on night one and wasted the save, so next time I will protect a likely target.',
+  Vigilante: 'As Vigilante I held my shot until I died, so next time I will fire once I have two independent suspicions.',
+  Jester: 'As Jester I acted too obviously suspicious, so next time I will make a shaky claim that looks believable.'
+};
+async function curate(m, context, src, callFn, validNames, role) {
   const list = m.items.length ? m.items.map(it => `[${it.id}] ${it.text}${it.pin ? '  (PINNED: cannot be dropped or merged)' : ''}`).join('\n') : '(empty)';
-  const user = `${context}\n\nYOUR LONG-TERM MEMORY (${m.items.length}/${MEM_LIMIT} lessons):\n${list}\nAbout other players: ${JSON.stringify(m.others)}\n\nEdit your memory. Record what WORKED or FAILED (lies, role claims, voting patterns, how you were caught or fooled) and anything about how you want to play. Tactics, not alignment: roles change every game, so NEVER tie a role to a player's name (not \"Muse is Mafia\" or \"Kimi lied as Sheriff last time\"); write what you or anyone could do in a situation instead. Never record only who won; say what caused it. Everyone else is learning too, so note burned tricks. The limit is exactly ${MEM_LIMIT} lessons: if adding would go over, you must drop or merge others. Write each lesson as one plain, complete sentence (never dots or ellipses). Example of a good lesson: "As Mafia I got caught because I defended my partner too fast, so next time I will vote against them early." Reply ONLY JSON: {"add":["lesson as a full sentence, max 25 words"],"drop":["id"],"merge":[{"ids":["id","id"],"text":"combined lesson"}],"others":{"PlayerName":"max 20 words on how they play (talk, votes, claims), NOT which role they held this game"}}  (use empty lists when nothing changes)`;
+  const user = `${context}\n\nYOUR LONG-TERM MEMORY (${m.items.length}/${MEM_LIMIT} lessons):\n${list}\nAbout other players: ${JSON.stringify(m.others)}\n\nEdit your memory. Record what WORKED or FAILED (lies, role claims, voting patterns, how you were caught or fooled) and anything about how you want to play. Tactics, not alignment: roles change every game, so NEVER tie a role to a player's name (not \"Muse is Mafia\" or \"Kimi lied as Sheriff last time\"); write what you or anyone could do in a situation instead. Never record only who won; say what caused it. Everyone else is learning too, so note burned tricks. The limit is exactly ${MEM_LIMIT} lessons: if adding would go over, you must drop or merge others. Write each lesson as one plain, complete sentence (never dots or ellipses). ${role ? `Your role this game was ${role}: only write lessons about what really happened to you in this game, and only start with "As ${role}" for things you did as ${role}. ` : ''}Example of a good lesson (for style only, do not copy its content): "${LESSON_EG[role] || LESSON_EG.Villager}" Reply ONLY JSON: {"add":["lesson as a full sentence, max 25 words"],"drop":["id"],"merge":[{"ids":["id","id"],"text":"combined lesson"}],"others":{"PlayerName":"max 20 words on how they play (talk, votes, claims), NOT which role they held this game"}}  (use empty lists when nothing changes)`;
   const usable = j => j && typeof j === 'object' && ((Array.isArray(j.add) ? j.add : []).some(t => { const f = fit(t, 170); return sane(f) && whole(f); }) || (Array.isArray(j.merge) && j.merge.length) || (Array.isArray(j.drop) && j.drop.length) || Object.values(j.others && typeof j.others === 'object' ? j.others : {}).some(t => sane(t)));
   let j = pj(await callFn(user));
   const hadJunk = j && typeof j === 'object' && ((Array.isArray(j.add) && j.add.length) || (j.others && Object.keys(j.others).length));
@@ -1172,10 +1181,10 @@ async function learnFromGame(win) {
     const sysOwn = `You are ${p.name}, a player in a Mafia game that has just ended. You keep a private long-term memory that you read before every future game. Be honest and concrete.`;
     const sysScribe = `You are writing the private long-term memory of ${p.name}, a player in a Mafia game that has just ended, in ${p.name}'s own first-person voice. ${p.name}'s own model could not do it. Be honest and concrete.`;
     const before = snap();
-    let ok = await curate(m, context, 'game', mkCall(p.model, sysOwn), names), by = p.model;
+    let ok = await curate(m, context, 'game', mkCall(p.model, sysOwn), names, p.role), by = p.model;
     const unchanged = ok && snap() === before;
     if ((!ok || (unchanged && !m.items.length)) && SCRIBE && SCRIBE !== p.model) { // own model failed (or never wrote anything at all): a second model writes for this seat
-      const ok2 = await curate(m, context, 'game', mkCall(SCRIBE, sysScribe), names);
+      const ok2 = await curate(m, context, 'game', mkCall(SCRIBE, sysScribe), names, p.role);
       if (ok2) { ok = true; by = SCRIBE; }
     }
     if (!ok) {
