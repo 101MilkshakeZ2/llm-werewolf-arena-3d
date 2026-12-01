@@ -146,7 +146,7 @@ async function curate(m, context, src, callFn, validNames, role) {
   const dropped = m.items.filter(it => drop.has(it.id));
   m.items = m.items.filter(it => !drop.has(it.id));
   for (const mg of Array.isArray(j.merge) ? j.merge : []) {
-    const ids = (Array.isArray(mg?.ids) ? mg.ids : []).map(String).filter(id => !pinned.has(id) && m.items.some(it => it.id === id)); const t = fit(mg?.text, 170);
+    const ids = (Array.isArray(mg?.ids) ? mg.ids : []).map(String).filter(id => !pinned.has(id) && m.items.some(it => it.id === id)); const t = fit(mg?.text, 300);
     if (ids.length < 2 || !t || !sane(t) || !whole(t)) continue;
     m.items = m.items.filter(it => !ids.includes(it.id)); m.items.push({ id: 'm' + m.nextId++, text: t, pin: false, src, g: m.games });
   }
