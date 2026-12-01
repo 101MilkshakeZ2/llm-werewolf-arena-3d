@@ -283,8 +283,10 @@ function renderOne(line, kind){
     const v = document.createElement('span'); v.className='bold'; v.style.color = m[2] === 'SKIP' ? 'var(--dim)' : colorOf(m[2]); v.textContent = m[2] === 'SKIP' ? m[2] : dn(m[2]);
     const r = document.createElement('span'); r.className='dim'; r.textContent = m[3];
     d.append(w, ' votes ', v, r); stamp(d, m[1]);
+    say(m[1], (m[2] === 'SKIP' ? 'I vote skip.' : 'I vote ' + dn(m[2]) + '.') + (m[3] ? ' ' + dnText(m[3].replace(/^\s*[—-]\s*/, '')) : '')); // the reason is read aloud too
   }
-  else { d.innerHTML = dnText(a.html, esc); if (a.flags.includes('2') || kind === 'private') d.classList.add('dim'); if (kind === 'mafia') d.classList.add('red'); }
+  else { d.innerHTML = dnText(a.html, esc); if ((m = t.match(/^\[(?:Doctor|Sheriff|Vigilante) ([\w-]+)\] (I .+)$/))) say(m[1], dnText(m[2])); // night action reasons are read aloud (the old one-line formats have no reasoning)
+    if (a.flags.includes('2') || kind === 'private') d.classList.add('dim'); if (kind === 'mafia') d.classList.add('red'); }
   log.append(d);
   if (mode === 'replay') { if ((m = t.match(/^([\w-]+) died\.$/)) || (m = t.match(/^([\w-]+) is executed/))) { const p = (info?.players || []).find(q => q.name === m[1]); if (p) { p.alive = false; drawRoster(info.players); } } }
 }
