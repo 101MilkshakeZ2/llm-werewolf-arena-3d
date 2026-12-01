@@ -764,7 +764,7 @@ $('skinFile').onchange = async e => {
   await skinLoad();
 };
 // ---- body styles for everyone. To add a style: add its name to BODIES here, then add a builder in town3d.js (bodyFor for skins, ROBOT_STYLES for robots3d.js designs) ----
-const BODIES = [['default', 'Default'], ['minecraft', 'Minecraft'], ['gizmo', 'Gizmo']];
+const BODIES = [['robots', 'Robots'], ['default', 'Default'], ['minecraft', 'Minecraft'], ['gizmo', 'Gizmo']];
 var BODY = (BODIES.find(b => b[0] === store.get('mafia-bodies')) || BODIES[0])[0]; t3api.bodies = BODY;
 var AISK = {}, aiSkinFiles = null; // Minecraft skins in the skins folder: normalised player name -> loaded image (only these players get a skin)
 const normN = n => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');

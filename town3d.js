@@ -156,11 +156,22 @@
   // ---------- robot bodies (robots3d.js): the "gizmo" style. The model file loads once; until it has loaded
   // (or if it can't, e.g. when the page is opened as a file), players keep the default AI body. ----------
   const ROBOT_STYLES = { gizmo: 'gizmo' }; // body style -> robot design in robots3d.js
-  let gizmoState = 'idle'; // idle | loading | ready | failed
+  const robotState = {}; // kind -> 'loading' | 'ready' | 'failed'
   function robotReady(kind) {
-    if (!window.Robots || kind !== 'gizmo') return false;
-    if (gizmoState === 'idle') { gizmoState = 'loading'; Robots.loadGizmo().then(() => { gizmoState = 'ready'; }, err => { gizmoState = 'failed'; console.warn('Gizmo body unavailable, using the default body:', err.message); }); }
-    return gizmoState === 'ready';
+    if (!window.Robots || !kind) return false;
+    if (!robotState[kind]) { robotState[kind] = 'loading'; Robots.preload(kind).then(() => { robotState[kind] = 'ready'; }, err => { robotState[kind] = 'failed'; console.warn('Robot body unavailable, using the default body:', err.message); }); }
+    return robotState[kind] === 'ready';
+  }
+  // "Robots" style: everyone is the astronaut, except seats you picked a model for on the Compare bodies page (bodies/assign.json).
+  // You (the human seat) match the "Milkshake" pick.
+  let robotAssign = null;
+  function robotKindFor(p, h) {
+    if (h.bodies === 'robots') {
+      if (!robotAssign) { robotAssign = {}; fetch('/bodies/assign').then(r => r.json()).then(j => { robotAssign = j.assign || {}; }).catch(() => {}); }
+      const file = robotAssign[p.you ? 'Milkshake' : p.name] || (p.you ? robotAssign[p.name] : null);
+      return file ? 'model:' + file : (p.you ? 'astro' : 'astro');
+    }
+    return ROBOT_STYLES[h.bodies] || null;
   }
   function setRobot(f, kind, p, h, e, hex) { // kind = robot design to show, or null for none
     if (f.robot && (!kind || f.robot.kind !== kind)) { f.body.remove(f.robot.group); f.robot.dispose(); f.robot = null; f.robotCol = f.robotLogo = ''; }
@@ -553,7 +564,7 @@
       setMap(f.face[0], tex); setMap(f.face[1], tex); setMap(f.soulMat, tex); setMap(f.carve, tex);
       colourFigure(f, e.color || h.colorOf(p.name));
       const wear = bodyFor(p, h), wantSkin = !!wear;
-      const robotKind = !wantSkin && ROBOT_STYLES[h.bodies] && robotReady(ROBOT_STYLES[h.bodies]) ? ROBOT_STYLES[h.bodies] : null;
+      const wantKind = wantSkin ? null : robotKindFor(p, h), robotKind = wantKind && robotReady(wantKind) ? wantKind : null;
       if (wear && f.skinVer !== wear.key) { f.skinVer = wear.key; try { buildSteve(f, wear.img); } catch (err) { console.warn('skin failed:', err); } }
       if (f.robotOn && !robotKind) setRobotMode(f, false); // leave robot mode before the skin/default switch below
       setSkinMode(f, wantSkin);

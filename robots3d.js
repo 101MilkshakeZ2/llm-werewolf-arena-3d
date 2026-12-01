@@ -230,7 +230,7 @@
   // The file is loaded once and shared by every Gizmo; until it arrives the robot is simply empty.
   const GIZMO_MM = 112;
   const NECK = [0, 81, 0], SHOULDER = [26, 73, 0];
-  let gizmoUrl = 'models/gizmo.bin', gizmoLoad = null;
+  let gizmoUrl = 'models/gizmo.bin', gizmoLoad = null, modelBase = 'models/';
   function loadGizmo() {
     if (gizmoLoad) return gizmoLoad;
     gizmoLoad = fetch(gizmoUrl).then(r => { if (!r.ok) throw new Error('gizmo model: HTTP ' + r.status); return r.arrayBuffer(); }).then(buf => {
@@ -316,17 +316,67 @@
     return r;
   }
 
+
+  // ---------- design 6: Astro, the astronaut (models/astro.json) - the body for every AI. Round logo badge on the chest (front only). ----------
+  // The file has three parts (suit, helmet, eyes) in millimetres, 81.8 tall. Loaded once and shared.
+  const ASTRO_MM = 81.8, ASTRO_NECK = [0, 56, 2];
+  let astroLoad = null;
+  function jsonGeo(p, pivot) {
+    const pos = new Float32Array(p.v.length); pivot = pivot || [0, 0, 0];
+    for (let i = 0; i < pos.length; i++) pos[i] = p.v[i] - pivot[i % 3];
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(p.f); g.computeVertexNormals(); g.userData.shared = true; return g;
+  }
+  function loadAstro() {
+    if (!astroLoad) astroLoad = fetch(modelBase + 'astro.json').then(r => { if (!r.ok) throw new Error('astro model: HTTP ' + r.status); return r.json(); }).then(d => ({ shell: jsonGeo(d.shell), helmet: jsonGeo(d.helmet, ASTRO_NECK), eyes: jsonGeo(d.eyes, ASTRO_NECK) }));
+    return astroLoad;
+  }
+  function buildAstro(root, M) {
+    const r = {};
+    const mm = group(root, 0, 0, 0); mm.scale.setScalar(BUILT_HEIGHT / ASTRO_MM);
+    const body = group(mm, 0, 0, 0); r.body = body;
+    const neck = group(body, ASTRO_NECK[0], ASTRO_NECK[1], ASTRO_NECK[2]); r.neck = neck;
+    r.arms = [group(body, -14, 48, 0), group(body, 14, 48, 0)]; // the suit is one piece, so these only exist so the town's gestures have something to move
+    loadAstro().then(g => { mesh(body, g.shell, M.shellFlat, 0, 0, 0); mesh(neck, g.helmet, M.dark, 0, 0, 0); mesh(neck, g.eyes, M.glow, 0, 0, 0, false); }).catch(e => console.warn(e.message));
+    const d = 12.5, x = 0, y = 41, z = 10.6; // chest badge, front only
+    const puck = mesh(body, new T.CylinderGeometry(d / 2, d / 2, 2.4, 32), M.dark, x, y, z - 1.2 + 0.3); puck.rotation.x = Math.PI / 2;
+    mesh(body, new T.TorusGeometry(d / 2, d * 0.06, 8, 32), M.trim, x, y, z + 0.3);
+    logoPlane(body, d * 0.92, M.logoRound, x, y, z + 0.5, false, true);
+    r.update = (t, speaking, ph) => {
+      body.position.y = Math.abs(Math.sin(t * 2 + ph)) * 0.5;
+      neck.rotation.y = Math.sin(t * 0.7 + ph) * 0.25;
+      neck.rotation.z = speaking ? Math.sin(t * 9) * 0.05 : 0;
+    };
+    return r;
+  }
+
+  // ---------- any single-piece model from bodies/<file>.json (normalised to height 1): kind "model:<file>.json" ----------
+  const modelLoads = {};
+  function loadModel(file) {
+    return modelLoads[file] || (modelLoads[file] = fetch('/bodies/' + file).then(r => { if (!r.ok) throw new Error('model ' + file + ': HTTP ' + r.status); return r.json(); }).then(d => jsonGeo(d)));
+  }
+  function buildModel(file) {
+    return function (root, M) {
+      const r = {}; const body = group(root, 0, 0, 0); r.body = body;
+      const neck = group(body, 0, 0.8, 0); r.neck = neck; r.arms = [group(body, -0.15, 0.6, 0), group(body, 0.15, 0.6, 0)];
+      loadModel(file).then(g => { const m = mesh(body, g, M.shellFlat, 0, 0, 0); m.scale.setScalar(BUILT_HEIGHT); }).catch(e => console.warn(e.message));
+      r.update = (t, speaking, ph) => { body.position.y = Math.abs(Math.sin(t * 2 + ph)) * 0.02; neck.rotation.y = 0; body.rotation.y = Math.sin(t * 0.7 + ph) * 0.12; body.rotation.z = speaking ? Math.sin(t * 9) * 0.03 : 0; };
+      return r;
+    };
+  }
+  const preload = (kind) => kind === 'astro' ? loadAstro() : kind.indexOf('model:') === 0 ? loadModel(kind.slice(6)) : kind === 'gizmo' ? loadGizmo() : Promise.resolve();
+
   const KINDS = {
     screenie: { label: 'Screenie', blurb: 'TV head. The logo is the face, on the screen front and back.', build: buildScreenie },
     pip: { label: 'Pip', blurb: 'Round hover bot. Big round logo badge on the chest and the back.', build: buildPip },
     bolt: { label: 'Bolt', blurb: 'Boxy walker. Logo on the chest, the backpack and a flag on the antenna.', build: buildBolt },
     gizmo: { label: 'Gizmo', blurb: 'Your jointed robot. Round logo badges on the chest, the back and the back of the head.', build: buildGizmo },
+    astro: { label: 'Astro', blurb: 'The astronaut. Round logo badge on the chest.', build: buildAstro },
     bitty: { label: 'Bitty', blurb: 'The simple one. Wide head with ^ ^ eyes; the logo is on the body and the back of the head.', build: buildBitty },
   };
 
   function build(kind, opts) {
     opts = opts || {};
-    const k = KINDS[kind] || KINDS.screenie;
+    const k = KINDS[kind] || (kind && kind.indexOf('model:') === 0 ? { build: buildModel(kind.slice(6)) } : KINDS.screenie);
     const g = new T.Group(), root = new T.Group(); g.add(root);
     root.scale.setScalar((opts.height || BUILT_HEIGHT) / BUILT_HEIGHT);
     const M = materials(opts.color);
@@ -355,6 +405,6 @@
   }
 
   // where the Gizmo model file is (relative to the page); call before the first Gizmo is built
-  const setModelBase = (base) => { gizmoUrl = base.replace(/\/?$/, '/') + 'gizmo.bin'; };
-  window.Robots = { KINDS, build, logoTexture, BUILT_HEIGHT, setModelBase, loadGizmo };
+  const setModelBase = (base) => { gizmoUrl = base.replace(/\/?$/, '/') + 'gizmo.bin'; modelBase = base.replace(/\/?$/, '/'); };
+  window.Robots = { KINDS, build, logoTexture, BUILT_HEIGHT, setModelBase, loadGizmo, preload };
 })();
