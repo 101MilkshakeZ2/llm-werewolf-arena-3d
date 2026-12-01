@@ -15,7 +15,7 @@
 
   let renderer, scene, camera, canvas, sun, hemi, sky, skyT, stars, moon, sunBall, moonGlow, sunGlow, clouds = [], confetti;
   let sets = {}, cur = null, lampLights = [], lampMat, winLit, nightAmt = 0, skyNight = -1, lastT = 0, quality = 0, slow = 0, frameMs = 16;
-  let fan = null, beacon = null, water = null, followOn = false, camAng = null; // camAng: where around the ring the close-up camera is aiming (swings the short way round between speakers)
+  let sfNow = false, fan = null, beacon = null, water = null, followOn = false, camAng = null; // camAng: where around the ring the close-up camera is aiming (swings the short way round between speakers)
   const figs = {}, texCache = {};
   const camPos = new V3(0, 9, 19), camLook = new V3(0, 1.1, 0), tmp = new V3(), tmp2 = new V3();
 
@@ -324,6 +324,135 @@
     return g;
   }
 
+  // ---------- sci-fi town: a ring-shaped station deck under a glass dome, with a neon street of pods around it ----------
+  // Same layout as the classic town (plaza ring, pods where the houses were, hub where the town hall was), so cameras and players work unchanged.
+  const SKY_SF = { dayTop: new THREE.Color(0x0d1650), dayBot: new THREE.Color(0x6a46a8), nightTop: new THREE.Color(0x02030c), nightBot: new THREE.Color(0x1a0d33) };
+  const NEON = [0x22e0ff, 0xff3ca8, 0xffc233, 0x8cff5a, 0xb36bff], hexCss = c => '#' + c.toString(16).padStart(6, '0');
+  const sf = { neon: [], lights: [], red: [], holo: null, rings: [], alarm: null };
+  const neonMat = (color, k) => { const m = new THREE.MeshStandardMaterial({ color: 0x111418, emissive: color, emissiveIntensity: k || 1.2, roughness: 0.4, flatShading: true }); m.userData.k = k || 1.2; sf.neon.push(m); return m; };
+  function signTex(text, color, w, h, size) {
+    const c = document.createElement('canvas'); c.width = w || 256; c.height = h || 96; const g = c.getContext('2d');
+    g.fillStyle = '#06070c'; g.fillRect(0, 0, c.width, c.height);
+    g.strokeStyle = hexCss(color); g.lineWidth = 5; g.shadowColor = hexCss(color); g.shadowBlur = 10; g.strokeRect(6, 6, c.width - 12, c.height - 12);
+    g.fillStyle = '#ffffff'; g.font = '800 ' + (size || 46) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowBlur = 16; g.fillText(text, c.width / 2, c.height / 2 + 3);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  }
+  function signMat(text, color, w, h, size, k) { const t = signTex(text, color, w, h, size); const m = new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: k || 1.1, roughness: 0.5 }); m.userData.k = k || 1.1; sf.neon.push(m); return m; }
+  const texPanels = () => canvasTex(256, (g, s) => { g.fillStyle = '#151b29'; g.fillRect(0, 0, s, s); g.strokeStyle = '#2a3652'; g.lineWidth = 3; g.strokeRect(2, 2, s - 4, s - 4); g.lineWidth = 1; g.strokeStyle = '#202a40'; g.beginPath(); g.moveTo(s / 2, 0); g.lineTo(s / 2, s); g.moveTo(0, s / 2); g.lineTo(s, s / 2); g.stroke(); g.fillStyle = '#3a4868'; for (const [x, y] of [[12, 12], [s - 12, 12], [12, s - 12], [s - 12, s - 12]]) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } speckle(g, s, 500, 20, 90, 0.08); }, 30, 30);
+  const texPlaza = () => canvasTex(512, (g, s) => { for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { g.fillStyle = (r + c) % 2 ? '#1c2434' : '#212b3f'; g.fillRect(c * s / 4, r * s / 4, s / 4, s / 4); } g.strokeStyle = 'rgba(80,220,255,0.55)'; g.lineWidth = 2; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * s / 4, 0); g.lineTo(i * s / 4, s); g.moveTo(0, i * s / 4); g.lineTo(s, i * s / 4); g.stroke(); } speckle(g, s, 1500, 30, 110, 0.06); }, 5, 5);
+  const texWindows = (seed) => canvasTex(128, (g, s) => { g.fillStyle = '#0a0d15'; g.fillRect(0, 0, s, s); const cols = [0x22e0ff, 0xff3ca8, 0xffc233, 0xdfeaff, 0x8cff5a]; for (let r = 0; r < 16; r++) for (let c = 0; c < 8; c++) { const v = rr(seed * 97 + r * 13 + c * 7); if (v < 0.5) continue; g.fillStyle = hexCss(cols[Math.floor(v * 40) % 5]); g.globalAlpha = 0.6 + (v % 0.1) * 4; g.fillRect(c * 16 + 3, r * 8 + 2, 10, 4); } g.globalAlpha = 1; });
+  const texPlanet = () => canvasTex(256, (g, s) => { const gr = g.createLinearGradient(0, 0, 0, s); gr.addColorStop(0, '#6a3fa0'); gr.addColorStop(0.3, '#e0784a'); gr.addColorStop(0.5, '#f2b46a'); gr.addColorStop(0.7, '#b0508a'); gr.addColorStop(1, '#3a2a70'); g.fillStyle = gr; g.fillRect(0, 0, s, s); g.globalAlpha = 0.25; for (let i = 0; i < 40; i++) { g.fillStyle = i % 2 ? '#ffffff' : '#201040'; g.fillRect(0, rr(i) * s, s, 2 + rr(i + 9) * 6); } g.globalAlpha = 1; });
+  const LABELS = ['NOODLES', 'BAR', 'ARCADE', 'MED BAY', 'HOTEL', '24H', 'CYBER', 'SHOP', 'CAFE', 'GEAR', 'RAMEN'];
+  function pod(p, a, r, w, d, h, seed) {
+    const g = new THREE.Group(); g.position.set(Math.sin(a) * r, 0, Math.cos(a) * r); g.rotation.y = Math.atan2(-g.position.x, -g.position.z); p.add(g);
+    const col = NEON[Math.floor(rr(seed * 3.3) * NEON.length)], type = Math.floor(rr(seed + 5) * 3), label = LABELS[seed % LABELS.length];
+    const hull = std([0x2d3546, 0x333c50, 0x262d3d][seed % 3], { roughness: 0.5, metalness: 0.3 }), trim = std(0x10141c, { roughness: 0.4, metalness: 0.4 });
+    let fz;
+    if (type === 1) {
+      cyl(g, w / 2, w / 2 + 0.15, h, 14, hull, 0, h / 2, 0); fz = w / 2 + 0.07;
+      add(g, new THREE.Mesh(new THREE.SphereGeometry(w / 2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), trim), 0, h, 0);
+      const ring = add(g, new THREE.Mesh(new THREE.TorusGeometry(w / 2 + 0.18, 0.06, 6, 28), neonMat(col, 1.1)), 0, 0.3, 0, false); ring.rotation.x = Math.PI / 2;
+    } else {
+      box(g, w, h, d, hull, 0, h / 2, 0); box(g, w + 0.4, 0.3, d + 0.4, trim, 0, h + 0.15, 0); fz = d / 2;
+      box(g, w + 0.14, 0.1, d + 0.14, neonMat(col, 1.1), 0, 0.3, 0, false);
+      if (type === 2) add(g, new THREE.Mesh(new THREE.SphereGeometry(Math.min(w, d) * 0.3, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), hull), 0, h + 0.3, 0);
+    }
+    box(g, 1.1, 2.0, 0.12, neonMat(col, 0.9), type === 1 ? 0 : (rr(seed + 3) - 0.5) * w * 0.3, 1.0, fz + 0.04, false);
+    const sw = Math.min(type === 1 ? w * 0.7 : w * 0.85, 3.2), sg = add(g, new THREE.Mesh(new THREE.PlaneGeometry(sw, sw * 0.34), signMat(label, col, 256, 88, 44)), 0, Math.min(h - 0.6, 3.1) + 0.3, fz + 0.08, false);
+    void sg;
+    if (type !== 1) { const cols = Math.max(2, Math.round(w / 1.6)); for (let c = 0; c < cols; c++) { const x = (c + 0.5) / cols * w - w / 2; if (Math.abs(x) < 1.0) continue; const lit = rr(seed * 5 + c) > 0.35; box(g, 0.7, 0.55, 0.08, lit ? neonMat([0x22e0ff, 0xffc233, 0xff3ca8][c % 3], 0.9) : trim, x, h * 0.55, fz + 0.03, false); } }
+    cyl(g, 0.03, 0.03, 1.6, 5, trim, w * 0.25, h + 1.1, -d * 0.2); ball(g, 0.1, neonMat(col, 1.4), w * 0.25, h + 1.95, -d * 0.2, false);
+    if (rr(seed + 8) > 0.5) box(g, 0.22, 0.22, 0.22, sf.alarm, -w * 0.3, h + 0.4, d * 0.25, false);
+    return g;
+  }
+  function buildSciFi() {
+    const g = new THREE.Group(); scene.add(g);
+    const metal = std(0x2a3140, { roughness: 0.45, metalness: 0.35 }), dark = std(0x10141c, { roughness: 0.4, metalness: 0.4 });
+    sf.alarm = new THREE.MeshStandardMaterial({ color: 0x220808, emissive: 0xff2020, emissiveIntensity: 0, roughness: 0.4 });
+    // the deck, the plaza and the glowing rings in it
+    const deck = add(g, new THREE.Mesh(new THREE.CircleGeometry(70, 56), std(0xffffff, { map: texPanels(), flatShading: false, roughness: 0.7, metalness: 0.1 })), 0, 0, 0); deck.rotation.x = -Math.PI / 2; deck.castShadow = false;
+    const plaza = add(g, new THREE.Mesh(new THREE.CircleGeometry(10.5, 56), std(0xffffff, { map: texPlaza(), flatShading: false, roughness: 0.4, metalness: 0.3 })), 0, 0.03, 0); plaza.rotation.x = -Math.PI / 2; plaza.castShadow = false;
+    for (const [r0, r1, c, k] of [[10.5, 11.1, 0x22e0ff, 1.3], [8.1, 8.25, 0xff3ca8, 1.0]]) { const rg = add(g, new THREE.Mesh(new THREE.RingGeometry(r0, r1, 64), neonMat(c, k)), 0, 0.045, 0, false); rg.rotation.x = -Math.PI / 2; }
+    for (const a of [0, 100, 180, 260]) {
+      const rd = new THREE.Group(); rd.position.set(Math.sin(a * Math.PI / 180) * 28, 0.02, Math.cos(a * Math.PI / 180) * 28); rd.rotation.y = a * Math.PI / 180; g.add(rd);
+      const road = add(rd, new THREE.Mesh(new THREE.PlaneGeometry(3, 36), std(0x1a2132, { roughness: 0.5, metalness: 0.3 })), 0, 0, 0, false); road.rotation.x = -Math.PI / 2;
+      for (const x of [-1.3, 1.3]) { const st = add(rd, new THREE.Mesh(new THREE.PlaneGeometry(0.12, 36), neonMat(0x22e0ff, 0.9)), x, 0.01, 0, false); st.rotation.x = -Math.PI / 2; }
+    }
+    // hologram in the middle, where the fountain was
+    cyl(g, 2.4, 2.7, 0.5, 8, metal, 0, 0.25, 0); const tr = add(g, new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.07, 6, 40), neonMat(0x22e0ff, 1.4)), 0, 0.52, 0, false); tr.rotation.x = Math.PI / 2;
+    cyl(g, 1.5, 1.9, 0.25, 8, dark, 0, 0.62, 0); cyl(g, 0.9, 0.9, 0.06, 24, neonMat(0x22e0ff, 1.6), 0, 0.78, 0, false);
+    const beam = add(g, new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.6, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x22e0ff, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })), 0, 2.1, 0, false); void beam;
+    const holo = new THREE.Group(); holo.position.y = 2.6; holo.scale.setScalar(0.55); g.add(holo); sf.holo = holo;
+    holo.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.95, 1), new THREE.MeshBasicMaterial({ color: 0x66f0ff, wireframe: true, transparent: true, opacity: 0.8, toneMapped: false })));
+    holo.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial({ color: 0xff3ca8, wireframe: true, toneMapped: false })));
+    sf.rings = [1.35, 1.6].map((r, i) => { const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.025, 6, 48), new THREE.MeshBasicMaterial({ color: i ? 0xff3ca8 : 0x22e0ff, toneMapped: false })); t.rotation.x = 1.2 + i * 0.5; holo.add(t); return t; });
+    const hl = new THREE.PointLight(0x22e0ff, 6, 14, 1.5); hl.position.set(0, 3, 0); g.add(hl);
+    // pods where the houses were, towers behind them, a far skyline
+    for (let i = 0; i < 11; i++) { const a = (62 + i * 23.6) * Math.PI / 180; if (i === 5) continue; pod(g, a, 16.2 + rr(i + 3) * 2.2, 4.4 + rr(i) * 2, 4.2 + rr(i + 7) * 1.6, 3.4 + Math.floor(rr(i + 11) * 3) * 0.9, i + 1); }
+    for (let i = 0; i < 12; i++) {
+      const a = (48 + i * 24) * Math.PI / 180 + 0.2, r = 27 + rr(i + 31) * 6, w = 5 + rr(i + 40) * 2.5, h = 10 + rr(i + 51) * 18, t = new THREE.Group();
+      t.position.set(Math.sin(a) * r, 0, Math.cos(a) * r); t.rotation.y = Math.atan2(-t.position.x, -t.position.z); g.add(t);
+      const tx = texWindows(i + 1); tx.repeat.set(Math.max(1, Math.round(w / 3)), Math.max(1, Math.round(h / 8)));
+      const wm = new THREE.MeshStandardMaterial({ color: 0x2a3142, map: tx, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.9, roughness: 0.6, metalness: 0.2 }); wm.userData.k = 0.9; sf.neon.push(wm);
+      add(t, new THREE.Mesh(new THREE.BoxGeometry(w, h, w), wm), 0, h / 2, 0);
+      box(t, w + 0.3, 0.4, w + 0.3, neonMat(NEON[i % 5], 1.2), 0, h + 0.2, 0, false);
+      for (const s of [-1, 1]) box(t, 0.18, h, 0.18, neonMat(NEON[(i + 2) % 5], 1.1), s * (w / 2 + 0.02), h / 2, w / 2 + 0.02, false);
+      if (i % 3 === 0) { const sm = add(t, new THREE.Mesh(new THREE.PlaneGeometry(w * 0.8, w * 0.28), signMat(['NEXUS', 'ORBITAL', 'SYNTH', 'VOID'][i % 4], NEON[i % 5], 256, 88, 44)), 0, Math.min(h - 1.5, 8), w / 2 + 0.05, false); void sm; }
+    }
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + 0.1, r = 46 + rr(i + 5) * 14, w = 5 + rr(i + 8) * 5, h = 16 + rr(i + 12) * 34, tx = texWindows(i + 40); tx.repeat.set(Math.max(1, Math.round(w / 3)), Math.max(1, Math.round(h / 8)));
+      const wm = new THREE.MeshStandardMaterial({ color: 0x1c2231, map: tx, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.8, roughness: 0.7 }); wm.userData.k = 0.8; sf.neon.push(wm);
+      add(g, new THREE.Mesh(new THREE.BoxGeometry(w, h, w), wm), Math.sin(a) * r, h / 2, Math.cos(a) * r, false);
+    }
+    // the hub at the back, where the town hall was: mast, dome and the big sign
+    const hub = new THREE.Group(); hub.position.set(0, 0, -18.5); g.add(hub);
+    box(hub, 12, 3.2, 6, metal, 0, 1.6, 0); box(hub, 12.4, 0.35, 6.4, dark, 0, 3.35, 0); box(hub, 12.1, 0.12, 6.1, neonMat(0x22e0ff, 1.2), 0, 0.5, 0, false);
+    add(hub, new THREE.Mesh(new THREE.SphereGeometry(3, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x66e8ff, transparent: true, opacity: 0.35, roughness: 0.1, metalness: 0.2 })), -3.2, 3.5, 0.4, false);
+    cyl(hub, 0.22, 0.4, 16, 8, dark, 3.4, 11, 0); for (const y of [5, 8.5, 12, 15]) { const rg = add(hub, new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.07, 6, 20), neonMat(y % 2 ? 0xff3ca8 : 0x22e0ff, 1.4)), 3.4, y, 0, false); rg.rotation.x = Math.PI / 2; }
+    box(hub, 0.4, 0.4, 0.4, sf.alarm, 3.4, 19.2, 0, false);
+    add(hub, new THREE.Mesh(new THREE.PlaneGeometry(8, 1.6), signMat('AI MAFIA', 0x8cff5a, 512, 100, 66, 1.3)), 0, 2.2, 3.08, false);
+    // hover lamps (neon light on the deck), cargo, kiosk, benches, glow-plants
+    const lamps = [52, 96, 150, 210, 264, 308];
+    lamps.forEach((deg, i) => {
+      const a = deg * Math.PI / 180, r = i === 0 || i === 5 ? 11.4 : 9.9, x = Math.sin(a) * r, z = Math.cos(a) * r, c = i % 2 ? 0xff3ca8 : 0x22e0ff;
+      cyl(g, 0.06, 0.1, 3.4, 8, dark, x, 1.7, z); cyl(g, 0.2, 0.26, 0.3, 8, dark, x, 0.15, z);
+      const lr = add(g, new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.06, 6, 20), neonMat(c, 1.5)), x, 3.5, z, false); lr.rotation.x = Math.PI / 2; cyl(g, 0.26, 0.26, 0.05, 16, neonMat(c, 1.8), x, 3.5, z, false);
+      const L = new THREE.PointLight(c, 6, 15, 1.6); L.position.set(x, 3.3, z); g.add(L); sf.lights.push({ light: L, day: 6, night: 36 });
+    });
+    for (const [x, z] of [[-12, 8], [12, 8], [0, -12]]) { const L = new THREE.PointLight(0xff2a2a, 0, 22, 1.6); L.position.set(x, 4.5, z); g.add(L); sf.red.push(L); }
+    const kiosk = new THREE.Group(); kiosk.position.set(-8.2, 0, -3.6); kiosk.rotation.y = 1.1; g.add(kiosk);
+    box(kiosk, 2.6, 1.0, 1.3, metal, 0, 0.5, 0); box(kiosk, 2.8, 0.1, 1.5, neonMat(0x22e0ff, 1.3), 0, 1.05, 0, false);
+    const aw = box(kiosk, 3, 0.1, 2.1, neonMat(0xff3ca8, 1.1), 0, 2.45, 0.1); aw.rotation.x = 0.22;
+    for (const [x, z] of [[-1.3, -0.65], [1.3, -0.65], [-1.3, 0.65], [1.3, 0.65]]) box(kiosk, 0.1, 2.3, 0.1, dark, x, 1.15, z);
+    add(kiosk, new THREE.Mesh(new THREE.PlaneGeometry(2, 0.7), signMat('NOODLES', 0xffc233, 256, 90, 44)), 0, 1.75, 0.72, false);
+    for (let i = 0; i < 4; i++) cyl(kiosk, 0.17, 0.12, 0.14, 12, std([0xe2572b, 0xf0b429, 0x8cff5a, 0xff3ca8][i]), -0.9 + i * 0.6, 1.17, 0.1);
+    for (const a of [128, 232, 285, 75]) { const b = new THREE.Group(), ar = a * Math.PI / 180; b.position.set(Math.sin(ar) * 10, 0, Math.cos(ar) * 10); b.rotation.y = Math.atan2(-b.position.x, -b.position.z); g.add(b); box(b, 1.9, 0.12, 0.55, metal, 0, 0.5, 0); box(b, 1.9, 0.5, 0.09, metal, 0, 0.9, -0.25); box(b, 1.7, 0.05, 0.4, neonMat(0x22e0ff, 1.2), 0, 0.2, 0, false); for (const x of [-0.8, 0.8]) box(b, 0.1, 0.5, 0.5, dark, x, 0.25, 0); }
+    for (let i = 1; i < 6; i++) { const a = (i * 60) * Math.PI / 180, x = Math.sin(a) * 10.2, z = Math.cos(a) * 10.2; box(g, 1.3, 0.45, 0.7, metal, x, 0.23, z).rotation.y = a; for (let k = 0; k < 5; k++) ball(g, 0.15, neonMat(k % 2 ? 0x8cff5a : NEON[(i + k) % 5], 1.5), x + (rr(i * 9 + k) - 0.5) * 1, 0.55 + rr(i + k) * 0.25, z + (rr(i * 5 + k) - 0.5) * 0.4, false); }
+    const hazard = std(0xffffff, { map: texStripes('#f2c200', '#1a1a1a'), roughness: 0.7, metalness: 0.2 });
+    for (const [x, z] of [[8.3, -5.4], [8.9, -4.7], [-6.9, -7.2]]) { box(g, 0.9, 0.9, 0.9, hazard, x, 0.45, z); box(g, 0.95, 0.08, 0.95, dark, x, 0.92, z); }
+    // the glass dome: ribs and a faint pane, with the planet beyond
+    const R = 70, ribM = std(0x1a2030, { roughness: 0.4, metalness: 0.5 });
+    for (let i = 0; i < 10; i++) { const m = add(g, new THREE.Mesh(new THREE.TorusGeometry(R, 0.4, 6, 64, Math.PI), ribM), 0, 0, 0, false); m.rotation.y = i * Math.PI / 10; }
+    for (const e of [14, 32, 52]) { const er = e * Math.PI / 180, m = add(g, new THREE.Mesh(new THREE.TorusGeometry(R * Math.cos(er), 0.3, 6, 64), ribM), 0, R * Math.sin(er), 0, false); m.rotation.x = Math.PI / 2; }
+    const base = add(g, new THREE.Mesh(new THREE.TorusGeometry(R, 1.2, 6, 64), dark), 0, 0.3, 0, false); base.rotation.x = Math.PI / 2;
+    const bs = add(g, new THREE.Mesh(new THREE.TorusGeometry(R - 1, 0.12, 6, 64), neonMat(0x22e0ff, 1.2)), 0, 0.6, 0, false); bs.rotation.x = Math.PI / 2;
+    add(g, new THREE.Mesh(new THREE.SphereGeometry(R, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6fe8ff, transparent: true, opacity: 0.035, side: THREE.BackSide, depthWrite: false, fog: false })), 0, 0, 0, false);
+    const planet = add(g, new THREE.Mesh(new THREE.SphereGeometry(30, 32, 20), new THREE.MeshBasicMaterial({ map: texPlanet(), fog: false, toneMapped: false })), -105, 70, -170, false);
+    const pr = add(g, new THREE.Mesh(new THREE.RingGeometry(40, 58, 64), new THREE.MeshBasicMaterial({ color: 0xd9b6ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, fog: false, depthWrite: false })), -105, 70, -170, false); pr.rotation.x = 1.25; pr.rotation.y = 0.3; void planet;
+    return g;
+  }
+  function sciFiLight(n, now) {
+    scene.fog.color.copy(SKY_SF.dayBot).lerp(SKY_SF.nightBot, n); scene.fog.near = 60; scene.fog.far = 230;
+    hemi.color.setHex(0xbfd6ff).lerp(cA.setHex(0x4a3a88), n); hemi.groundColor.setHex(0x3a3560).lerp(cB.setHex(0x120a20), n); hemi.intensity = lerp(1.9, 0.4, n);
+    sun.color.setHex(0xdfeaff).lerp(cA.setHex(0x7a7cff), n); sun.intensity = lerp(3.2, 0.45, n); sun.position.set(lerp(14, -9, n), lerp(22, 20, n), lerp(10, -8, n));
+    const pulse = 0.55 + 0.45 * Math.sin(now * 3);
+    for (const m of sf.neon) m.emissiveIntensity = m.userData.k * (1 + 0.5 * n);
+    for (const L of sf.lights) L.light.intensity = lerp(L.day, L.night, n);
+    for (const L of sf.red) L.intensity = n * pulse * 26;
+    sf.alarm.emissiveIntensity = n * (0.3 + pulse * 1.5);
+    sf.holo.rotation.y = now * 0.5; sf.holo.position.y = 2.6 + Math.sin(now * 1.2) * 0.08; sf.rings[0].rotation.z = now * 0.8; sf.rings[1].rotation.z = -now * 0.6;
+  }
+
   // ---------- night rooms ----------
   function room(w, d, h, floorM, wallM, ceilM) {
     const g = new THREE.Group(); g.visible = false; scene.add(g);
@@ -454,7 +583,7 @@
   const cA = new THREE.Color(), cB = new THREE.Color();
   function paintSky(n) {
     if (Math.abs(n - skyNight) < 0.004) return; skyNight = n;
-    cA.copy(SKY.dayTop).lerp(SKY.nightTop, n); cB.copy(SKY.dayBot).lerp(SKY.nightBot, n);
+    const P = sfNow ? SKY_SF : SKY; cA.copy(P.dayTop).lerp(P.nightTop, n); cB.copy(P.dayBot).lerp(P.nightBot, n);
     const col = sky.geometry.attributes.color;
     for (let i = 0; i < skyT.length; i++) { const t = skyT[i]; col.setXYZ(i, lerp(cB.r, cA.r, t), lerp(cB.g, cA.g, t), lerp(cB.b, cA.b, t)); }
     col.needsUpdate = true;
@@ -480,6 +609,7 @@
       winDark = new THREE.MeshStandardMaterial({ color: 0x6f93ad, roughness: 0.25 });
       buildSky();
       sets.town = { g: buildTown(), sky: true };
+      sets.scifi = { g: buildSciFi(), sky: true }; sets.scifi.g.visible = false;
       sets.mafia = buildBunker(); sets.doctor = buildClinic(); sets.sheriff = buildOffice(); sets.vigilante = buildRoof();
       canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); api.lost = true; });
       return true;
@@ -507,17 +637,20 @@
     const name = sets[T.scene] && T.scene !== 'day' && T.scene !== 'night' ? T.scene : 'town', S = sets[name], snap = cur !== name;
     if (snap) { for (const k of ['town', 'mafia', 'doctor', 'sheriff', 'vigilante']) sets[k].g.visible = k === name; cur = name; }
     const pk = n => T.players.find(p => p.name === n);
+    const wantSF = name === 'town' && h.townStyle === 'scifi'; if (wantSF !== sfNow) { sfNow = wantSF; skyNight = -1; }
+    sets.town.g.visible = name === 'town' && !sfNow; sets.scifi.g.visible = sfNow;
 
     // light and sky
     const wantNight = name === 'town' ? (T.scene === 'night' ? 1 : 0) : (S.night || 0);
     nightAmt = snap && name !== 'town' ? wantNight : lerp(nightAmt, wantNight, 1 - Math.pow(0.12, dt)); if (Math.abs(nightAmt - wantNight) < 0.002) nightAmt = wantNight;
     const n = nightAmt;
-    sky.visible = stars.visible = !!S.sky; moon.visible = moonGlow.visible = !!S.sky && n > 0.02; sunBall.visible = sunGlow.visible = !!S.sky && n < 0.98; for (const c of clouds) c.visible = name === 'town';
+    sky.visible = stars.visible = !!S.sky; moon.visible = moonGlow.visible = !!S.sky && n > 0.02 && !sfNow; sunBall.visible = sunGlow.visible = !!S.sky && n < 0.98 && !sfNow; for (const c of clouds) c.visible = name === 'town' && !sfNow;
     if (S.sky) {
-      paintSky(n); stars.material.opacity = n * 0.9; moon.material.opacity = n; moonGlow.material.opacity = n * 0.55; sunBall.material.opacity = 1 - n; sunGlow.material.opacity = (1 - n) * 0.7;
+      paintSky(n); stars.material.opacity = sfNow ? 0.9 : n * 0.9; moon.material.opacity = n; moonGlow.material.opacity = n * 0.55; sunBall.material.opacity = 1 - n; sunGlow.material.opacity = (1 - n) * 0.7;
       scene.background = null;
     } else scene.background = (S._bg || (S._bg = new THREE.Color(S.bg)));
-    if (name === 'town') {
+    if (name === 'town' && sfNow) sciFiLight(n, now);
+    else if (name === 'town') {
       scene.fog.color.copy(SKY.dayBot).lerp(SKY.nightBot, n); scene.fog.near = 45; scene.fog.far = 190;
       hemi.color.setHex(0xdcefff).lerp(cA.setHex(0x5868b8), n); hemi.groundColor.setHex(0x7a8a5a).lerp(cB.setHex(0x1c2230), n); hemi.intensity = lerp(1.2, 0.5, n);
       sun.color.setHex(0xfff1d6).lerp(cA.setHex(0x9fb6ff), n); sun.intensity = lerp(2.8, 0.55, n);

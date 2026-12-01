@@ -108,6 +108,7 @@
     <button class="btn hide" id="skinBtn" title="Give yourself a Minecraft body: on = your skin, off = the normal AI body">Skin: none</button>
     <button class="btn hide" id="skinUp" title="Upload a Minecraft skin (a 64x64 PNG, like the ones from minecraft.net or skin sites)">Upload skin</button><input type="file" id="skinFile" accept="image/png" hidden>
     <button class="btn hide" id="bodyBtn" title="Body style for every player: Default (AI bodies), Minecraft (only players with a skin in the skins folder) ">Bodies: Default</button>
+    <button class="btn hide" id="townStyleBtn" title="Which 3D town to play in: Classic (village square) or Sci-fi (space station with a neon street)">Town style: Sci-fi</button>
     <button class="btn" id="fsBtn" title="Fullscreen: only the town and your typing box (Esc to leave)">Fullscreen</button>
     <button class="btn" id="t3Btn" title="Switch between the 3D town and the flat drawing">Town: 3D</button>
     <button class="btn" id="viewBtn">Log view</button>
@@ -775,7 +776,11 @@ async function aiSkinsLoad(){
   } catch (e) {}
 }
 t3api.aiSkin = p => AISK[normN(p.name)] || null;
-function bodyLabel(){ const b = $('bodyBtn'); b.textContent = 'Bodies: ' + BODIES.find(x => x[0] === BODY)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.bodies = BODY; }
+const TSTYLES = [['scifi', 'Sci-fi'], ['classic', 'Classic']];
+var TSTYLE = (TSTYLES.find(b => b[0] === store.get('mafia-townstyle')) || TSTYLES[0])[0]; t3api.townStyle = TSTYLE;
+function townStyleLabel(){ const b = $('townStyleBtn'); b.textContent = 'Town style: ' + TSTYLES.find(x => x[0] === TSTYLE)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.townStyle = TSTYLE; }
+$('townStyleBtn').onclick = () => { TSTYLE = TSTYLES[(TSTYLES.findIndex(b => b[0] === TSTYLE) + 1) % TSTYLES.length][0]; store.set('mafia-townstyle', TSTYLE); townStyleLabel(); };
+function bodyLabel(){ townStyleLabel(); const b = $('bodyBtn'); b.textContent = 'Bodies: ' + BODIES.find(x => x[0] === BODY)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.bodies = BODY; }
 $('bodyBtn').onclick = () => { BODY = BODIES[(BODIES.findIndex(b => b[0] === BODY) + 1) % BODIES.length][0]; store.set('mafia-bodies', BODY); if (BODY === 'minecraft') aiSkinsLoad(); bodyLabel(); };
 if (BODY === 'minecraft') aiSkinsLoad();
 if (location.protocol !== 'file:') skinLoad();
