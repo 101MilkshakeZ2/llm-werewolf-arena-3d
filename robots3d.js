@@ -263,7 +263,7 @@
 
   // ---------- design 6: Astro, the astronaut (models/astro.json) - the body for every AI. Round logo badge on the chest (front only). ----------
   // The file has three parts (suit, helmet, eyes) in millimetres, 81.8 tall. Loaded once and shared.
-  const ASTRO_MM = 81.8, ASTRO_NECK = [0, 56, 2];
+  const ASTRO_MM = 81.8, ASTRO_NECK = [-2, 56, 2]; // the head is modelled 2 mm off-centre; turning it about this point keeps it on the shoulders
   let astroLoad = null;
   function jsonGeo(p, pivot) {
     const pos = new Float32Array(p.v.length); pivot = pivot || [0, 0, 0];
@@ -271,7 +271,7 @@
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(p.f); g.computeVertexNormals(); g.userData.shared = true; return g;
   }
   function loadAstro() {
-    if (!astroLoad) astroLoad = fetch(modelBase + 'astro.json').then(r => { if (!r.ok) throw new Error('astro model: HTTP ' + r.status); return r.json(); }).then(d => ({ shell: jsonGeo(d.shell), helmet: jsonGeo(d.helmet, ASTRO_NECK), eyes: jsonGeo(d.eyes, ASTRO_NECK) }));
+    if (!astroLoad) astroLoad = fetch(modelBase + 'astro.json').then(r => { if (!r.ok) throw new Error('astro model: HTTP ' + r.status); return r.json(); }).then(d => ({ shell: jsonGeo(d.shell), head: jsonGeo(d.head, ASTRO_NECK), face: jsonGeo(d.face, ASTRO_NECK), eyes: jsonGeo(d.eyes, ASTRO_NECK) }));
     return astroLoad;
   }
   function buildAstro(root, M) {
@@ -280,7 +280,7 @@
     const body = group(mm, 0, 0, 0); r.body = body;
     const neck = group(body, ASTRO_NECK[0], ASTRO_NECK[1], ASTRO_NECK[2]); r.neck = neck;
     r.arms = [group(body, -14, 48, 0), group(body, 14, 48, 0)]; // the suit is one piece, so these only exist so the town's gestures have something to move
-    loadAstro().then(g => { mesh(body, g.shell, M.shellFlat, 0, 0, 0); mesh(neck, g.helmet, M.dark, 0, 0, 0); mesh(neck, g.eyes, M.glow, 0, 0, 0, false); }).catch(e => console.warn(e.message));
+    loadAstro().then(g => { mesh(body, g.shell, M.shellFlat, 0, 0, 0); mesh(neck, g.head, M.shellFlat, 0, 0, 0); mesh(neck, g.face, M.dark, 0, 0, 0); mesh(neck, g.eyes, M.glow, 0, 0, 0, false); }).catch(e => console.warn(e.message));
     const d = 12.5, x = 0, y = 41, z = 10.6; // chest badge, front only
     const puck = mesh(body, new T.CylinderGeometry(d / 2, d / 2, 2.4, 32), M.dark, x, y, z - 1.2 + 0.3); puck.rotation.x = Math.PI / 2;
     mesh(body, new T.TorusGeometry(d / 2, d * 0.06, 8, 32), M.trim, x, y, z + 0.3);
