@@ -358,7 +358,18 @@
     return function (root, M) {
       const r = {}; const body = group(root, 0, 0, 0); r.body = body;
       const neck = group(body, 0, 0.8, 0); r.neck = neck; r.arms = [group(body, -0.15, 0.6, 0), group(body, 0.15, 0.6, 0)];
-      loadModel(file).then(g => { const m = mesh(body, g, M.shellFlat, 0, 0, 0); m.scale.setScalar(BUILT_HEIGHT); }).catch(e => console.warn(e.message));
+      loadModel(file).then(g => {
+        const m = mesh(body, g, M.shellFlat, 0, 0, 0); m.scale.setScalar(BUILT_HEIGHT);
+        // round logo badge on the chest (front = +z): sits on the model's surface at chest height
+        const d = 0.15, cy = 0.47, P = g.attributes.position; let zf = -1;
+        for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i)) < d / 2 && Math.abs(P.getY(i) - cy) < d / 2 && P.getZ(i) > zf) zf = P.getZ(i);
+        if (zf > 0) {
+          const S = BUILT_HEIGHT, z = (zf + 0.012) * S, dd = d * S, y = cy * S;
+          const puck = mesh(body, new T.CylinderGeometry(dd / 2, dd / 2, 0.05, 32), M.dark, 0, y, z - 0.025 + 0.004); puck.rotation.x = Math.PI / 2;
+          mesh(body, new T.TorusGeometry(dd / 2, dd * 0.06, 8, 32), M.trim, 0, y, z + 0.004);
+          logoPlane(body, dd * 0.92, M.logoRound, 0, y, z + 0.012, false, true);
+        }
+      }).catch(e => console.warn(e.message));
       r.update = (t, speaking, ph) => { body.position.y = Math.abs(Math.sin(t * 2 + ph)) * 0.02; neck.rotation.y = 0; body.rotation.y = Math.sin(t * 0.7 + ph) * 0.12; body.rotation.z = speaking ? Math.sin(t * 9) * 0.03 : 0; };
       return r;
     };
