@@ -15,7 +15,7 @@
 
   let renderer, scene, camera, canvas, sun, hemi, sky, skyT, stars, moon, sunBall, moonGlow, sunGlow, clouds = [], confetti;
   let sets = {}, cur = null, lampLights = [], lampMat, winLit, nightAmt = 0, skyNight = -1, lastT = 0, quality = 0, slow = 0, frameMs = 16;
-  let fan = null, beacon = null, water = null, followOn = false;
+  let fan = null, beacon = null, water = null, followOn = false, camAng = null; // camAng: where around the ring the close-up camera is aiming (swings the short way round between speakers)
   const figs = {}, texCache = {};
   const camPos = new V3(0, 9, 19), camLook = new V3(0, 1.1, 0), tmp = new V3(), tmp2 = new V3();
 
@@ -539,7 +539,6 @@
       });
       const voting = Object.keys(T.votes).length > 0, fsp = T.speaker && place[T.speaker];
       followOn = api.follow && !!(fsp && fsp.alive && !voting && T.text); // camera goes to whoever is talking (not during the vote)
-      if (followOn) fsp.look = new V3(wideX, 0, wideZ); // and they turn to face it
       for (const p of list) { const st = place[p.name]; if (st === fsp && followOn) continue; const q = place[st.pointName || st.lookName]; if (q) { const v = new V3(q.x, 0, q.z); if (st.pointName) st.point = v; else st.look = v; } }
     } else if (name === 'mafia') {
       let who = list.filter(p => p.alive && p.role === 'Mafia'); const sp = T.speaker && pk(T.speaker); if (!who.length && sp) who = [sp];
@@ -594,11 +593,15 @@
     const aspect = W / H, k = snap ? 1 : 1 - Math.pow(0.08, dt);
     if (name === 'town') {
       const sw = wsw, d = wd, hgt = 3.6 + ringR * 0.8, sp = T.speaker && place[T.speaker], kk = snap ? 1 : 1 - Math.pow(0.1, dt);
-      if (followOn && sp) { // close-up: the camera sits on the line from the speaker towards the usual wide spot, looking at them
-        let dx = wideX - sp.x, dz = wideZ - sp.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-        fitCam(sp.x + dx * 7, 3.9, sp.z + dz * 7, sp.x, 1.55, sp.z, aspect, kk);
+      if (followOn && sp) { // close-up: the camera stands near the middle of the ring and swings round to face whoever is talking (everyone keeps facing the middle, so you see their face)
+        const ta = Math.atan2(sp.x, sp.z), rs = Math.hypot(sp.x, sp.z);
+        if (camAng === null || snap) camAng = ta;
+        let da = ta - camAng; da = ((da + 3 * Math.PI) % (2 * Math.PI)) - Math.PI; // shortest way round
+        camAng += da * (snap ? 1 : 1 - Math.pow(0.12, dt));
+        const rc = rs - 7; // 7 units from the speaker; on small rings that is past the middle, so the camera circles inside the ring as speakers change
+        fitCam(Math.sin(camAng) * rc, 4.0, Math.cos(camAng) * rc, Math.sin(camAng) * rs, 1.5, Math.cos(camAng) * rs, aspect, snap ? 1 : 0.5);
       } else {
-        let lx = 0, lz = -0.4; if (sp && sp.alive) { lx = sp.x * 0.3; lz = sp.z * 0.3 - 0.4; }
+        camAng = null; let lx = 0, lz = -0.4; if (sp && sp.alive) { lx = sp.x * 0.3; lz = sp.z * 0.3 - 0.4; }
         fitCam(Math.sin(sw) * d + lx * 0.5, hgt, Math.cos(sw) * d, lx, 2.5, lz - 1, aspect, kk);
       }
     } else { const c = S.cam, sw = Math.sin(now * 0.25) * 0.35; fitCam(c[0] + sw, c[1], c[2], c[3], c[4], c[5], aspect, k); }

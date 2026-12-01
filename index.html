@@ -71,6 +71,8 @@
   #txt:focus{border-color:var(--acc)}
   #urg{display:flex;align-items:center;gap:10px;margin-top:10px;color:var(--dim)}
   #urg input{flex:1;accent-color:var(--acc)}
+  #handBtn.on{background:var(--acc);color:#000;font-weight:700}
+  #txt:disabled{opacity:.55;cursor:not-allowed}
   #tone{min-width:150px;color:var(--fg)}
   #watch{border-top:1px solid var(--line);background:var(--panel);padding:8px 14px;color:var(--dim);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   #busy{color:var(--dim);min-height:20px;padding:0 16px 4px}
@@ -190,7 +192,7 @@
     <div id="opts"></div>
     <div id="inrow"><span class="pr">&gt;</span><button class="btn hide" id="qBtn" title="Messages you typed that have not been said yet. Click to throw them away."></button><input id="txt" autocomplete="off" placeholder="type a message, Enter to send. To vote with a reason: Name: reason"><button class="btn" id="micBtn" title="Speak your message (microphone)">🎤</button><button class="btn go" id="send">Send</button></div>
     <div id="micNote" class="note hide" style="padding:2px 16px"></div>
-    <div id="urg"><span>urgency</span><input id="slider" type="range" min="0" max="10" step="1" value="5"><span id="tone">5 · normal</span></div>
+    <div id="urg"><span>urgency</span><input id="slider" type="range" min="0" max="10" step="1" value="5"><span id="tone">5 · normal</span><button class="btn" id="handBtn" title="Put your urgency into the next draw for who speaks. If you are picked, the game waits for you to type.">✋ Let me speak</button></div>
   </div>
 </div>
 <div id="vcfg" class="hide" style="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.65);overflow:auto">
@@ -396,7 +398,7 @@ $('startBtn').onclick = async () => {
 
 // ---------- playing ----------
 function showPrompt(p){
-  prompting = true; $('dock').classList.add('live');
+  prompting = true; $('dock').classList.add('live'); txt.disabled = false; txt.placeholder = 'type a message, Enter to send. To vote with a reason: Name: reason';
   $('hint').textContent = p.kind === 'say' ? (p.talk ? 'TRASH TALK: your turn, say your piece (Enter on an empty box = pass)' : 'Your turn: say something (Enter on an empty box = pass)') : p.kind === 'reason' ? 'Reason for your vote? (optional, Enter to skip)' : (p.task || p.q);
   const o = $('opts'); o.innerHTML = '';
   const add = (text, fn) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = text; b.onclick = fn; o.append(b); };
@@ -405,14 +407,17 @@ function showPrompt(p){
   for (const n of p.options || []) add(dn(n), () => { const r = txt.value.trim(); txt.value = ''; send(r && n !== 'SKIP' ? n + ': ' + r : n, true); });
   txt.focus();
 }
-function clearPrompt(){ prompting = false; $('dock').classList.remove('live'); $('hint').textContent = 'The others are talking. You can type any time; it goes out as your next line.'; $('opts').innerHTML = ''; }
+function clearPrompt(){ prompting = false; $('dock').classList.remove('live'); $('hint').textContent = 'The others are talking. Press "Let me speak" to put your urgency (the slider) into the next draw. If you are picked, the game waits for you.'; $('opts').innerHTML = ''; txt.disabled = true; txt.placeholder = 'wait for your turn (or press Let me speak)'; }
 async function send(text, allowEmpty){
+  if (!prompting) return; // nothing is typed unasked: press Let me speak and wait for your turn
   text = (text ?? txt.value).trim(); if (!text && !allowEmpty) return; txt.value = '';
   await fetch('/input', { method:'POST', body: JSON.stringify({ text, blank: !text, urgency: +slider.value }) }).catch(()=>{});
 }
 $('send').onclick = () => send(txt.value, prompting);
 txt.addEventListener('keydown', e => { if (e.key === 'Enter') send(txt.value, prompting); });
 function setTone(n){ slider.value = n; $('tone').textContent = TONES[n]; }
+let handOn = false;
+$('handBtn').onclick = () => fetch('/input', { method:'POST', body: JSON.stringify({ hand: !handOn, urgency: +slider.value }) }).catch(()=>{});
 slider.addEventListener('input', () => { setTone(+slider.value); fetch('/input', { method:'POST', body: JSON.stringify({ urgency: +slider.value }) }).catch(()=>{}); });
 $('notesT').onchange = () => document.body.classList.toggle('nonotes', !$('notesT').checked);
 $('newBtn').onclick = async () => { $('newBtn').disabled = true; await fetch('/restart', { method: 'POST' }).catch(()=>{}); $('conn').textContent = 'starting a new game…'; };
@@ -432,6 +437,7 @@ function onEvent(ev){
   else if (ev.t === 'prompt') showPrompt(ev);
   else if (ev.t === 'promptDone') clearPrompt();
   else if (ev.t === 'urgency') setTone(ev.n);
+  else if (ev.t === 'hand') { handOn = !!ev.on; const b = $('handBtn'); b.classList.toggle('on', handOn); b.textContent = handOn ? '✋ hand up (click to lower)' : '✋ Let me speak'; }
   else if (ev.t === 'queued') { const b = $('qBtn'); b.classList.toggle('hide', !ev.n); b.textContent = `✕ ${ev.n} waiting`; }
   else if (ev.t === 'busy') $('busy').textContent = ev.who ? `… ${ev.who} is thinking` : '';
   else if (ev.t === 'raffle') { addLine(ev.line, 'private'); $('busy').textContent = ev.line.replace(/^🎟 /, '🎟 raffle: '); }

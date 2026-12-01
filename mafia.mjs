@@ -177,6 +177,8 @@ let rl = null, rlClosed = false, onRlClose = () => {};
 const rlGone = new Promise(r => { onRlClose = r; }); // resolves when keyboard input ends (window closed / piped input ran out)
 const queued = []; // lines you type while no question is open, each one its own message, in the order you typed them
 const qsync = () => webEmit({ t: 'queued', n: queued.length }, true);
+let handUp = false; // browser: the "Let me speak" button; counts for ONE draw of the next speaker, then resets
+const setHand = on => { if (handUp !== on) { handUp = on; webEmit({ t: 'hand', on }, true); } };
 let lastFromWeb = false, webWaiter = null, lobbyWaiter = null, humanUrgency = 5, webPhase = 'lobby', webPort = 0, srv = null;
 
 // ---------- optional browser UI (same game, same terminal output, plus a clean page) ----------
@@ -269,6 +271,7 @@ if (WEB) {
       res.write(`data: ${JSON.stringify(hello())}\n\n`);
       for (const ev of webEvents) res.write(`data: ${JSON.stringify(ev)}\n\n`);
       res.write(`data: ${JSON.stringify({ t: 'urgency', n: humanUrgency })}\n\n`);
+      res.write(`data: ${JSON.stringify({ t: 'hand', on: handUp })}\n\n`);
       res.write(`data: ${JSON.stringify({ t: 'caughtUp' })}\n\n`); // everything before this is history: the browser must not read it aloud
       webClients.add(res); req.on('close', () => { webClients.delete(res); if (!webClients.size) { voiceOn = false; paceDone?.('all'); } }); return;
     }
@@ -313,8 +316,9 @@ if (WEB) {
     if (req.method === 'POST' && path === '/input') return readBody(req, j => {
       if (j) {
         if (j.urgency != null) { humanUrgency = Math.min(10, Math.max(0, Math.round(Number(j.urgency)) || 0)); webEmit({ t: 'urgency', n: humanUrgency }, true); }
+        if (typeof j.hand === 'boolean') setHand(j.hand && !!(human && human.alive));
         const text = String(j.text ?? '').trim().slice(0, 400);
-        if (text) { lastFromWeb = true; if (webWaiter) webWaiter(text); else { queued.push(text); qsync(); } }
+        if (text) { lastFromWeb = true; if (webWaiter) webWaiter(text); else if (!WEB) { queued.push(text); qsync(); } } // in the browser nothing is typed unasked: you press Let me speak and wait for your turn
         else if (j.blank && webWaiter) { lastFromWeb = true; webWaiter(''); }
         if (j.clearQueue) { queued.length = 0; qsync(); } // you changed your mind about what is waiting
       }
@@ -788,7 +792,7 @@ async function wheel(cands, lastText = '', lastSpeaker = null) {
     pool = [...named, ...rest].slice(0, Math.max(size, named.length));
     pool.sort((a, b) => String(a.model).localeCompare(String(b.model))); // same model back-to-back = fewer slow model swaps
   }
-  if (WEB && human && human.alive && cands.includes(human) && human !== lastSpeaker && !pool.includes(human)) pool.push(human); // your urgency slider always counts
+  if (WEB && human && human.alive && cands.includes(human) && human !== lastSpeaker && handUp && !pool.includes(human)) pool.push(human); // your hand is up: your slider urgency goes into the draw
   if (WEB && URGENCY === 'light' && pool.includes(human) && pool.length > 1) { // no extra model calls: AIs weigh 5 (9 if just named), you weigh your slider
     const w = pool.map(c => c.human ? humanUrgency : (lastText.toLowerCase().includes(c.name.toLowerCase()) ? 9 : 5));
     let r0 = Math.random() * w.reduce((a, b) => a + b, 0);
@@ -813,6 +817,7 @@ const tidy = t => {
 };
 function say(p, text) {
   const plain = `${p.name}: ${text}`;
+  if (p.human) setHand(false);
   if (p.human) { g.log.push(DISGUISE ? `${p.name}: ${tidy(fromDisplay(text))}` : `${p.name}: ${fromDisplay(text)}`); g.transcript.push({ t: 'public', line: plain }); if (WEB) { webEmit({ t: 'line', text: C.bold(p.name) + ': ' + text }); if (lastFromWeb) _log(C.bold(p.name) + ': ' + text); } } // already on screen as you typed it
   else { pub(`${C.bold(p.name)}: ${text}`); g.log[g.log.length - 1] = plain; } // model-facing log stays uncolored
   const m = text.match(/\bI(?:['’]m| am)(?: the)? (Doctor|Sheriff|Vigilante)\b/i);
@@ -987,7 +992,7 @@ function draftRound(budgetLeft, last) {
 async function raffleTurn(budgetLeft, last, hu, muted, pre) {
   webEmit({ t: 'busy', who: 'everyone (drafting)' }, true);
   const drafts = await ((pre && pre.last === last && pre.logLen === g.log.length) ? pre.promise : draftRound(budgetLeft, last));
-  if (hu && hu !== last && queued.length) drafts.push({ p: hu, text: queued[0].slice(0, 400), u: Math.max(1, humanUrgency), human: true }); // only your OLDEST waiting line enters this raffle
+  if (hu && hu !== last && (WEB ? handUp : queued.length)) drafts.push({ p: hu, text: WEB ? null : queued[0].slice(0, 400), u: Math.max(1, humanUrgency), human: true }); // your entry: the slider urgency, only when your hand is up
   webEmit({ t: 'busy', who: null }, true);
   if (!drafts.length) return null;
   const total = drafts.reduce((a, d) => a + d.u, 0);
@@ -995,6 +1000,12 @@ async function raffleTurn(budgetLeft, last, hu, muted, pre) {
   for (const d of drafts) { r -= d.u; if (r <= 0) { win = d; break; } }
   const line = `🎟 ${drafts.map(d => `${d.p.name} ${d.u}`).join(' · ')}  →  ${win.p.name}`;
   console.log(C.dim('  ' + line)); webEmit({ t: 'raffle', line }, true);
+  if (win.human && WEB) { // you won the draw: now you type
+    setHand(false);
+    const t = String(await speak(hu, 'Your turn.')).trim().slice(0, 400);
+    if (!t) return null;
+    win.text = t; return win;
+  }
   if (win.human) { queued.shift(); qsync(); console.log(C.dim('  (sent as your message)')); }
   return win;
 }
@@ -1016,14 +1027,14 @@ async function day() {
       continue;
     }
     if (URGENCY === 'full') { // raffle mode (see raffleTurn); you still get asked directly when you are named, and you are guaranteed one turn per day
-      const named = hu && !(WEB && humanUrgency === 0) && last !== hu && !queued.length && (lastText.toLowerCase().includes(hu.name.toLowerCase()) || (!spoke.has(hu) && sent >= Math.ceil(total / 3)));
+      const named = hu && !(WEB && humanUrgency === 0) && last !== hu && !queued.length && (lastText.toLowerCase().includes(hu.name.toLowerCase()) || (!WEB && !spoke.has(hu) && sent >= Math.ceil(total / 3)));
       if (!named) { const w = await raffleTurn(budget + 1, last, hu, WEB && humanUrgency === 0, pre); pre = null; if (w) { say(w.p, w.text); if (budget > 0 && !args['no-overlap']) pre = { last: w.p, logLen: g.log.length, promise: draftRound(budget, w.p) }; await pace(w.text); spoke.add(w.p); last = w.p; lastText = w.text; sent++; continue; } }
     }
     let p;
     // The human always gets to answer when named, and is guaranteed at least one turn per day (by the first third of the discussion)
     const muted = WEB && humanUrgency === 0; // slider at 0 = you only speak when you type something yourself
-    if (hu && !muted && last !== hu && (lastText.toLowerCase().includes(hu.name.toLowerCase()) || (!spoke.has(hu) && sent >= Math.ceil(total / 3)))) p = hu;
-    else p = await wheel(muted && al().length > 1 ? al().filter(q => !q.human) : al(), lastText, last);
+    if (hu && !muted && last !== hu && (lastText.toLowerCase().includes(hu.name.toLowerCase()) || (!WEB && !spoke.has(hu) && sent >= Math.ceil(total / 3)))) p = hu;
+    else p = await wheel((muted || (WEB && !handUp)) && al().length > 1 ? al().filter(q => !q.human) : al(), lastText, last);
     const t = await speak(p, `Day ${g.night} discussion (${budget + 1} messages left in total). React to what was said, share suspicions or defend yourself.${nudge(p)}`);
     spoke.add(p);
     if (t) { say(p, t); await pace(t); last = p; lastText = t; sent++; }
@@ -1031,7 +1042,7 @@ async function day() {
   }
   // Voting: everyone speaks exactly once (order via the wheel), votes are public
   queued.length = 0; qsync();
-  pub(C.yel('\n--- VOTE ---')); WORDCAP = 45; // vote reasons may run to 2 sentences
+  setHand(false); pub(C.yel('\n--- VOTE ---')); WORDCAP = 45; // vote reasons may run to 2 sentences
   const tally = {}, voteLines = [];
   for (const v of await voteOrder(al())) {
     const opts = al().filter(p => p !== v);
