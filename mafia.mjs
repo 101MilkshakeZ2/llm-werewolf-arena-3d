@@ -689,8 +689,11 @@ const clean = (p, s) => {
   // 3) keep at most two COMPLETE sentences (no more messages that stop mid-word)
   const sents = s.match(/[^.!?]+[.!?]+/g);
   if (!sents && /\b(like|but|and|or|the|a|an|to|of|that|with|because|so|if|is|are|was|i|my|their|his|her|its?|in|on|for|as|about|than|then|who|which|when|they|you|we)$/i.test(s)) return ''; // cut off mid-sentence by the token limit: better nothing than half a thought
-  s = sents ? sents.slice(0, 2).map(x => x.trim()).join(' ') : s.slice(0, 160);
-  return s.slice(0, LONG() ? 380 : 240);
+  const cap = LONG() ? 420 : 300;
+  if (!sents) return s.slice(0, 160);
+  s = sents.slice(0, 2).map(x => x.trim()).join(' ');
+  if (s.length > cap) s = sents[0].trim(); // two sentences do not fit: keep the first whole one instead of cutting the second mid-word
+  return s.length > cap ? s.slice(0, cap).replace(/\s\S*$/, '') + '…' : s;
 };
 
 const OFFCHAR = /\b(made by anthropic|i'?m (claude|an ai|a language model)|as an ai|language model|which (tier|model) i am|can'?t (reliably )?(confirm|determine) (which|what) (model|tier))/i;
@@ -1052,7 +1055,7 @@ async function day() {
       }
       c = c0 ?? opts[rnd(opts.length)].name;
       why = clean(v, String(j.reason ?? ''));
-      if (OFFCHAR.test(why) || (c !== 'SKIP' && !why.toLowerCase().includes(c.toLowerCase()))) why = ''; // drop reasons that don't match the vote (or break character)
+      if (OFFCHAR.test(why) ) why = ''; // only reasons that break character are dropped; a reason that does not name the target is still kept
     }
     // Cloud models read everyone's reasons (so yours does not stand out). Small local models don't see AI reasons: they just copy them.
     const shortLine = `${v.name} votes ${c}`, fullLine = `${shortLine}${why ? ` — ${why}` : ''}`;
@@ -1083,11 +1086,11 @@ async function updateMemories() {
   console.log(C.dim('  (the AIs are writing their private notes…)'));
   const one = async p => {
     const out = await llm(p.model, sys(p), `${ctx(p)}\n\nDay ${g.night} is over. Rewrite your PRIVATE notes for yourself (nobody else ever sees them): START with your plan for tomorrow, then who you suspect or trust and why, and lies or odd votes you noticed. Keep what still matters from your old notes. Max 45 words, plain text, no JSON, no name prefix.`, {
-      maxTokens: 90, temp: 0.5, mock: () => `I suspect ${pick(p).name}. Watch who voted with them tomorrow.`,
+      maxTokens: 140, temp: 0.5, mock: () => `I suspect ${pick(p).name}. Watch who voted with them tomorrow.`,
     });
-    const clean0 = o => String(o || '').split(/PUBLIC LOG|\n{2,}/)[0].replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 420).replace(/^(.{120,}[.!?])\s[^.!?]*$/, '$1');
+    const clean0 = o => String(o || '').split(/PUBLIC LOG|\n{2,}/)[0].replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 420).replace(/^(.{40,}[.!?])\s[^.!?]*$/, '$1');
     let t = clean0(out);
-    if ((!t || t === '...' || OFFCHAR.test(t)) && SCRIBE && SCRIBE !== p.model) t = clean0(await llm(SCRIBE, sys(p), `${ctx(p)}\n\nDay ${g.night} is over. Rewrite your PRIVATE notes for yourself (nobody else ever sees them): START with your plan for tomorrow, then who you suspect or trust and why, and lies or odd votes you noticed. Max 45 words, plain text, no JSON, no name prefix.`, { maxTokens: 90, temp: 0.5, mock: () => '' })); // own model gave nothing: the scribe writes tonight's notes
+    if ((!t || t === '...' || OFFCHAR.test(t)) && SCRIBE && SCRIBE !== p.model) t = clean0(await llm(SCRIBE, sys(p), `${ctx(p)}\n\nDay ${g.night} is over. Rewrite your PRIVATE notes for yourself (nobody else ever sees them): START with your plan for tomorrow, then who you suspect or trust and why, and lies or odd votes you noticed. Max 45 words, plain text, no JSON, no name prefix.`, { maxTokens: 140, temp: 0.5, mock: () => '' })); // own model gave nothing: the scribe writes tonight's notes
     if (!t || t === '...' || OFFCHAR.test(t)) return; // keep the old notes if the model gave nothing usable
     p.memory = t;
     const line = `[Notes ${p.name}] ${t}`;
