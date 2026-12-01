@@ -64,7 +64,7 @@ function build(file, data){
 }
 async function init(){
   try { files = (await (await fetch('/bodies/list')).json()); } catch { files = []; }
-  try { seats = (await (await fetch('/sprites')).json()).map(f => f.replace(/\.[^.]+$/, '')).filter(n => n && n.toLowerCase() !== 'human').sort((a, b) => a.localeCompare(b)); } catch { seats = []; }
+  try { seats = (await (await fetch('/sprites')).json()).map(f => f.replace(/\.[^.]+$/, '')).map(n => n.toLowerCase() === 'human' ? 'Milkshake' : n).filter(Boolean).sort((a, b) => a.localeCompare(b)); } catch { seats = []; }
   try { assign = (await (await fetch('/bodies/assign')).json()).assign || {}; } catch { assign = {}; }
   const grid = $('grid');
   for (const file of files) {
