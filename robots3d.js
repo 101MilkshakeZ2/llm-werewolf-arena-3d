@@ -271,7 +271,7 @@
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(p.f); g.computeVertexNormals(); g.userData.shared = true; return g;
   }
   function loadAstro() {
-    if (!astroLoad) astroLoad = fetch(modelBase + 'astro.json').then(r => { if (!r.ok) throw new Error('astro model: HTTP ' + r.status); return r.json(); }).then(d => ({ shell: jsonGeo(d.shell), head: jsonGeo(d.head, ASTRO_NECK), face: jsonGeo(d.face, ASTRO_NECK), eyes: jsonGeo(d.eyes, ASTRO_NECK) }));
+    if (!astroLoad) astroLoad = fetch(modelBase + 'astro.json?v=2').then(r => { if (!r.ok) throw new Error('astro model: HTTP ' + r.status); return r.json(); }).then(d => ({ shell: jsonGeo(d.shell), head: jsonGeo(d.head, ASTRO_NECK), face: jsonGeo(d.face, ASTRO_NECK), eyes: jsonGeo(d.eyes, ASTRO_NECK) }));
     return astroLoad;
   }
   function buildAstro(root, M) {
