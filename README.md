@@ -103,9 +103,9 @@ Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your envi
 mafia.mjs        game server (Node, no dependencies)
 index.html       browser UI
 town3d.js        3D town
-robots3d.js      robot player bodies (Gizmo and four more designs)
+robots3d.js      robot player bodies (Astro and four more designs)
 robots.html      robot preview page (http://localhost:3000/robots)
-models/          Gizmo's 3D model
+models/          the astronaut's 3D model
 skins/           optional Minecraft skins per player (see skins/README.txt)
 three.min.js     three.js (MIT)
 sprites/         one image per player; file name = player name

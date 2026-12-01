@@ -155,7 +155,7 @@
   }
   // ---------- robot bodies (robots3d.js): the "gizmo" style. The model file loads once; until it has loaded
   // (or if it can't, e.g. when the page is opened as a file), players keep the default AI body. ----------
-  const ROBOT_STYLES = { gizmo: 'gizmo' }; // body style -> robot design in robots3d.js
+  const ROBOT_STYLES = {}; // body style -> robot design in robots3d.js
   const robotState = {}; // kind -> 'loading' | 'ready' | 'failed'
   function robotReady(kind) {
     if (!window.Robots || !kind) return false;
