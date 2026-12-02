@@ -1229,10 +1229,10 @@ async function learnFromGame(win) {
     const mkCall = (model, system) => async user => { const t = await llm(model, system, user, { json: true, maxTokens: 550, temp: 0.4, mock: () => JSON.stringify({ add: [`As ${p.role}, stay consistent.`], drop: [], merge: [], others: { [pick(p)?.name || 'x']: 'Pushed votes early.' } }) }); raws.push(String(t || '')); return t; };
     const sysOwn = `You are ${p.name}, a player in a Mafia game that has just ended. You keep a private long-term memory that you read before every future game. Be honest and concrete.`;
     const sysScribe = `You are writing the private long-term memory of ${p.name}, a player in a Mafia game that has just ended, in ${p.name}'s own first-person voice. ${p.name}'s own model could not do it. Be honest and concrete.`;
-    const before = snap();
+    const before = snap(), nid0 = m.nextId;
     let ok = await curate(m, context, 'game', mkCall(p.model, sysOwn), names, p.role), by = p.model;
     const unchanged = ok && snap() === before;
-    if ((!ok || (unchanged && !m.items.length)) && SCRIBE && SCRIBE !== p.model) { // own model failed (or never wrote anything at all): a second model writes for this seat
+    if ((!ok || (unchanged && !m.items.length) || (ok && m.nextId === nid0)) && SCRIBE && SCRIBE !== p.model) { // own model failed (or never wrote anything at all): a second model writes for this seat
       const ok2 = await curate(m, context, 'game', mkCall(SCRIBE, sysScribe), names, p.role);
       if (ok2) { ok = true; by = SCRIBE; }
     }
@@ -1241,8 +1241,8 @@ async function learnFromGame(win) {
       console.log(C.red('  ' + fl)); g.transcript.push({ t: 'notes', who: p.name, line: fl }); webEmit({ t: 'line', text: C.red(fl), kind: 'notes' });
       return; // the old memory stays
     }
-    if (snap() === before) { const nl = `[Learned ${p.name}] nothing new from ${sh(by)}${!m.items.length ? ` (it answered: ${JSON.stringify(String(raws[raws.length - 1] || '(empty)').replace(/\s+/g, ' ').slice(0, 160))})` : ''}`; console.log(C.dim('  ' + nl)); g.transcript.push({ t: 'notes', who: p.name, line: nl }); webEmit({ t: 'line', text: C.dim(nl), kind: 'notes' }); return; }
-    const line = `[Learned ${p.name}${by !== p.model ? ` (written by ${sh(by)}, ${sh(p.model)} failed)` : ''}] ${m.items.length}/${MEM_LIMIT} lessons. Newest: ${m.items.filter(it => it.src === 'game').slice(-2).map(it => it.text).join(' | ')}`;
+    if (snap() === before) { const nl = `[Learned ${p.name}] nothing new from ${sh(by)}${!m.items.length ? ` (it answered: ${JSON.stringify(String(raws[raws.length - 1] || '(empty)').replace(/\s+/g, ' ').slice(0, 160))})` : ''}${m.nextId === nid0 && m.items.length ? ` (no new lesson; it answered: ${JSON.stringify(String(raws[raws.length - 1] || '(empty)').replace(/\s+/g, ' ').slice(0, 120))})` : ''}`; console.log(C.dim('  ' + nl)); g.transcript.push({ t: 'notes', who: p.name, line: nl }); webEmit({ t: 'line', text: C.dim(nl), kind: 'notes' }); return; }
+    const line = `[Learned ${p.name}${by !== p.model ? ` (written by ${sh(by)}, ${sh(p.model)} failed)` : ''}] ${m.items.length}/${MEM_LIMIT} lessons${m.nextId === nid0 ? ' (no NEW lesson this game)' : ''}. Newest: ${m.items.filter(it => it.src === 'game').slice(-2).map(it => it.text).join(' | ')}`;
     g.transcript.push({ t: 'notes', who: p.name, line });
     webEmit({ t: 'line', text: C.dim(line), kind: 'notes' });
   };
