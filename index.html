@@ -92,6 +92,8 @@
   .gm{display:flex;gap:14px;padding:6px 8px;border-bottom:1px dashed var(--line);cursor:pointer}
   .gm:hover{background:var(--panel)}
   .gm .w{width:110px} .gm .w.MAFIA{color:var(--red)} .gm .w.TOWN{color:var(--acc)} .gm .w.JESTER{color:#ffb454}
+  .diary { background: #f1e7c9; color: #3b2f1c; font-family: Georgia, 'Palatino Linotype', serif; font-style: italic; line-height: 1.45; padding: 8px 12px 9px 16px; margin: 6px 0; border-radius: 3px; border-left: 3px solid #c0504d; box-shadow: 0 2px 5px rgba(0,0,0,.35); max-width: 720px; }
+  .diary .dh { font-style: normal; font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #8a7650; margin-bottom: 2px; }
 </style>
 </head>
 <body>
@@ -609,7 +611,7 @@ function figure(p, x, y, u, o = {}){
   cx.save(); cx.translate(x, y);
   cx.fillStyle = 'rgba(0,0,0,.28)'; cx.beginPath(); cx.ellipse(0, 0, u * 0.95, u * 0.22, 0, 0, 7); cx.fill();
   if (!live) { grave(e, col, u, fall); cx.restore(); if (o.label !== false) label(p, x, y, u, o); return; }
-  if (o.speaking) { cx.translate(0, -Math.abs(Math.sin(now / 140)) * 0.09 * u); cx.rotate(Math.sin(now / 280) * 0.03); } // the WHOLE character hops and sways, feet planted by the shadow
+  if (spk(o, p)) { cx.translate(0, -Math.abs(Math.sin(now / 140)) * 0.09 * u); cx.rotate(Math.sin(now / 280) * 0.03); } // the WHOLE character hops and sways, feet planted by the shadow
   const bob = 0, dark = shade(col, 0.6), lw = Math.max(1, u * 0.045);
   cx.strokeStyle = 'rgba(0,0,0,.55)'; cx.lineWidth = lw;
   const box = (bx, by, bw, bh, c) => { R(bx, by, bw, bh, c); cx.strokeRect(bx, by, bw, bh); };
@@ -633,8 +635,17 @@ function label(p, x, y, u, o){
   let ny = top;
   if (role && p.alive !== undefined) { outlined(role, x, top, fs * 0.92, ROLE_COL[role] || '#d0d7de', 700); ny = top - fs * 1.1; }
   outlined((p.alive === false && !T.talk ? '✝ ' : '') + dnText(p.name) + (p.you ? ' (you)' : ''), x, ny, fs, p.alive || T.talk ? '#f1f5f9' : '#9aa4ae');
-  if (o.speaking && (p.alive || T.talk)) { cx.fillStyle = '#ffffff'; cx.beginPath(); const ty = ny - fs * 1.5; cx.moveTo(x, ty + fs * 0.7); cx.lineTo(x - fs * 0.45, ty); cx.lineTo(x + fs * 0.45, ty); cx.fill(); }
+  if (spk(o, p) && (p.alive || T.talk)) { cx.fillStyle = '#ffffff'; cx.beginPath(); const ty = ny - fs * 1.5; cx.moveTo(x, ty + fs * 0.7); cx.lineTo(x - fs * 0.45, ty); cx.lineTo(x + fs * 0.45, ty); cx.fill(); }
 }
+// Is this character really talking right now? With voices on: only while their voice is playing. Voices off: roughly as long as it takes to read the line.
+const SPK = { key: '', t0: 0 };
+function isSpeaking(name){
+  if (!name || name !== T.speaker) return false;
+  const now = performance.now(), key = T.speaker + '|' + T.text; if (key !== SPK.key) { SPK.key = key; SPK.t0 = now; }
+  if (VX.on && !VX.mute && window.speechSynthesis) return VX.cur === name;
+  return now - SPK.t0 < 700 + String(T.text).split(/\s+/).length * 330;
+}
+const spk = (o, p) => o.direct ? !!o.speaking : !!o.speaking && isSpeaking(p.name);
 function wrap(text, maxW){
   const words = String(text).split(/\s+/), lines = []; let cur = '';
   for (const w of words) { const t = cur ? cur + ' ' + w : w; if (cur && cx.measureText(t).width > maxW) { lines.push(cur); cur = w; } else cur = t; }
@@ -642,8 +653,9 @@ function wrap(text, maxW){
 }
 function subtitle(){
   if (!T.text) return;
-  const fs = Math.max(14, Math.min(28, H * 0.042)); cx.font = `600 ${fs}px sans-serif`;
-  const lines = wrap(T.speaker && T.speaker === me ? String(T.text) : dnText(T.text), W * 0.8).slice(0, 4), lh = fs * 1.3; let y = H - 22 - (lines.length - 1) * lh;
+  const txt = T.speaker && T.speaker === me ? String(T.text) : dnText(T.text); let fs = Math.max(14, Math.min(28, H * 0.042)), lines;
+  for (;;) { cx.font = `600 ${fs}px sans-serif`; lines = wrap(txt, W * 0.84); if (lines.length * fs * 1.3 <= H * 0.42 || fs <= 12) break; fs -= 1; } // a long caption grows upward; only a huge one shrinks
+  const lh = fs * 1.3; let y = H - 22 - (lines.length - 1) * lh;
   for (const l of lines) { outlined(l, W / 2, y, fs, '#ffffff', 600); y += lh; }
 }
 function windows(x, y, w, h, night, seed){
@@ -731,7 +743,7 @@ function sceneVigilante(){
 }
 // ---- 3D town (town3d.js + three.min.js). Falls back to the flat drawing when WebGL or the files are missing. ----
 let use3d = store.get('mafia-3d') !== 'off', t3state = null, is3d = false; // t3state: null = not tried, true = running, false = failed
-const t3api = { getSprite, colorOf, initials: p => dnText(p.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() };
+const t3api = { isSpeaking, getSprite, colorOf, initials: p => dnText(p.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() };
 let camFollow = store.get('mafia-cam') !== 'wide';
 function camLabel(){ skinLabel(); bodyLabel(); const b = $('camBtn'); b.textContent = camFollow ? 'Cam: follow speaker' : 'Cam: wide (default)'; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); if (window.Town3D) Town3D.follow = camFollow; }
 $('camBtn').onclick = () => { camFollow = !camFollow; store.set('mafia-cam', camFollow ? 'follow' : 'wide'); camLabel(); };
@@ -777,7 +789,7 @@ async function aiSkinsLoad(){
 }
 t3api.aiSkin = p => AISK[normN(p.name)] || null;
 const TSTYLES = [['scifi', 'Sci-fi'], ['classic', 'Classic']];
-var TSTYLE = (TSTYLES.find(b => b[0] === store.get('mafia-townstyle')) || TSTYLES[0])[0]; t3api.townStyle = TSTYLE;
+var TSTYLE = (TSTYLES.find(b => b[0] === store.get('mafia-townstyle')) || TSTYLES[0])[0]; t3api.townStyle = TSTYLE; t3api.isSpeaking = isSpeaking;
 function townStyleLabel(){ const b = $('townStyleBtn'); b.textContent = 'Town style: ' + TSTYLES.find(x => x[0] === TSTYLE)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.townStyle = TSTYLE; }
 $('townStyleBtn').onclick = () => { TSTYLE = TSTYLES[(TSTYLES.findIndex(b => b[0] === TSTYLE) + 1) % TSTYLES.length][0]; store.set('mafia-townstyle', TSTYLE); townStyleLabel(); };
 function bodyLabel(){ townStyleLabel(); const b = $('bodyBtn'); b.textContent = 'Bodies: ' + BODIES.find(x => x[0] === BODY)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.bodies = BODY; }
@@ -788,7 +800,7 @@ $('t3Btn').onclick = () => { use3d = !use3d; store.set('mafia-3d', use3d ? 'on' 
 t3Label();
 function overlay3d(){
   const list = T.players.filter(p => p._on).sort((a, b) => b._d - a._d);
-  if (T.text) { const g = cx.createLinearGradient(0, H * 0.72, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)'); cx.fillStyle = g; cx.fillRect(0, H * 0.72, W, H * 0.28); }
+  if (T.text) { const g = cx.createLinearGradient(0, H * 0.55, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)'); cx.fillStyle = g; cx.fillRect(0, H * 0.72, W, H * 0.28); }
   // vote arrows + counts (town only)
   const cnt = {};
   if (T.scene === 'day' || T.scene === 'night') for (const [from, to] of Object.entries(T.votes)) { const a = pk(from), b = pk(to); if (!a || !b || !a._on || !b._on) continue; cnt[to] = (cnt[to] || 0) + 1;
@@ -848,7 +860,7 @@ applyView();
 
 
 // ---------- voices (Web Speech API) ----------
-const VX = { on: false, q: [], busy: false, voices: [], all: [], map: {}, waiters: [], mute: false };
+const VX = { cur: null, on: false, q: [], busy: false, voices: [], all: [], map: {}, waiters: [], mute: false };
 let VCFG = store.get('mafia-voicecfg') || {}; // your own picks: { seat: { voice, pitch, rate } }; a seat with nothing here keeps its automatic voice
 function vxLoad(){ if (!window.speechSynthesis) return; const all = speechSynthesis.getVoices(); const en = all.filter(v => /^en/i.test(v.lang)); VX.voices = (en.length ? en : all).slice().sort((a, b) => a.name.localeCompare(b.name)); VX.all = all.slice().sort((a, b) => a.name.localeCompare(b.name)); VX.map = {}; }
 function vxPick(name){
@@ -876,9 +888,9 @@ function vxTell(){ if (location.protocol !== 'file:') fetch('/voice', { method: 
 function vxNext(){
   if (VX.busy) return; if (!VX.q.length) return vxDrain(); const it = VX.q.shift(), o = vxPick(it.name);
   const u = new SpeechSynthesisUtterance(it.text); if (o.v) u.voice = o.v; u.pitch = it.mafia ? Math.max(0.5, o.pitch - 0.2) : o.pitch; u.rate = o.rate; u.volume = it.mafia ? 0.7 : 1;
-  let done = false; const fin = () => { if (done) return; done = true; clearTimeout(dog); VX.busy = false; vxNext(); };
+  let done = false; const fin = () => { if (done) return; done = true; clearTimeout(dog); VX.busy = false; VX.cur = null; vxNext(); };
   const dog = setTimeout(() => { try { speechSynthesis.cancel(); } catch {} fin(); }, 6000 + it.text.length * 140); // some browsers never report the end of an utterance
-  VX.busy = true; u.onend = u.onerror = fin; speechSynthesis.speak(u);
+  VX.busy = true; VX.cur = it.name; u.onend = u.onerror = fin; speechSynthesis.speak(u);
 }
 function vxSet(on){ VX.on = on; store.set('mafia-voices', on ? '1' : '0'); $('voiceBtn').textContent = 'Voices: ' + (on ? 'on' : 'off'); if (!on && window.speechSynthesis) { VX.q = []; VX.busy = false; speechSynthesis.cancel(); } if (!on) vxDrain(); vxTell(); }
 // ---- voice settings panel: your own voice / pitch / speed for every seat and for you ("auto" = the default voice) ----
@@ -966,10 +978,10 @@ function memDraw(){
   const box = $('memSeats'); box.innerHTML = '';
   for (const s of MEMV.seats) { const b = document.createElement('button'); b.className = 'btn'; b.style.cssText = 'display:block;width:100%;text-align:left;margin-bottom:4px;' + (s.name === MEMV.sel ? 'border-color:#6cf' : ''); b.textContent = `${dn(s.name)}  ${s.items.length}/${MEMV.limit}`; b.onclick = () => { MEMV.sel = s.name; TS.text = ''; memDraw(); thDraw(); }; box.append(b); }
   const s = MEMV.seats.find(x => x.name === MEMV.sel); if (!s) return;
-  $('memNote').textContent = MEMV.busy ? 'A game is running: therapy is paused until it ends.' : `You can read every memory but not edit it. Each seat keeps up to ${MEMV.limit} lessons and chooses what to keep, merge or drop after every game and every session.`;
-  $('memTitle').textContent = `${dn(s.name)}'s memory · ${s.games} game(s) · ${s.model ? s.model.split('/').pop() : ''}`;
-  const it = $('memItems'); it.innerHTML = s.items.length ? '' : '<div class="note">No lessons yet. Play a game or have a chat.</div>';
-  for (const m of s.items) { const d = document.createElement('div'); d.className = 'row'; d.textContent = '• ' + m.text + (m.src === 'chat' ? '  (from a chat)' : ''); if (m.src === 'chat') d.style.color = '#9ad'; it.append(d); }
+  $('memNote').textContent = MEMV.busy ? 'A game is running: therapy is paused until it ends.' : `You can read every memory but not edit it. Each seat keeps up to ${MEMV.limit} diary entries and chooses what to keep, merge or drop after every game and every session.`;
+  $('memTitle').textContent = `${dn(s.name)}'s diary · ${s.games} game(s) · ${s.model ? s.model.split('/').pop() : ''}`;
+  const it = $('memItems'); it.innerHTML = s.items.length ? '' : '<div class="note">The diary is empty. Play a game or have a chat.</div>';
+  for (const m of s.items) { const d = document.createElement('div'); d.className = 'diary'; const h = document.createElement('div'); h.className = 'dh'; h.textContent = m.src === 'chat' ? 'After a therapy chat' : (m.g ? 'After game ' + m.g : 'From a game'); const t = document.createElement('div'); t.textContent = m.text; d.append(h, t); it.append(d); }
   const o = Object.entries(s.others || {}); $('memOthers').textContent = o.length ? 'Remembers about others: ' + o.map(([n, t]) => `${dn(n)}: ${t}`).join('  ·  ') : '';
 }
 const TH = {}; // seat -> [{me, text}]
@@ -980,6 +992,33 @@ function thDraw(){
   box.scrollTop = box.scrollHeight;
 }
 function thWrap(c, text, maxW){ const out = []; let line = ''; for (const w of String(text).split(/\s+/)) { const t = line ? line + ' ' + w : w; if (c.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; } if (line) out.push(line); return out; }
+// The therapy office: warm wall, a night window, bookshelf, plant, lamp, rug and a couch for whoever is on it.
+function thRoom(g, W, H, col, now){
+  const wall = g.createLinearGradient(0, 0, 0, H * 0.7); wall.addColorStop(0, '#46364a'); wall.addColorStop(1, '#2f2536'); g.fillStyle = wall; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#241c2b'; g.fillRect(0, H * 0.5, W, H * 0.12); g.fillStyle = '#5a4560'; g.fillRect(0, H * 0.5, W, 3); // wainscot
+  const fl = g.createLinearGradient(0, H * 0.62, 0, H); fl.addColorStop(0, '#5b3f2c'); fl.addColorStop(1, '#2d1d14'); g.fillStyle = fl; g.fillRect(0, H * 0.62, W, H * 0.38);
+  g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 1; for (let i = 0; i < 14; i++) { const x = (i / 13) * W; g.beginPath(); g.moveTo(W / 2 + (x - W / 2) * 0.55, H * 0.62); g.lineTo(x * 1.0 + (x - W / 2) * 0.5, H); g.stroke(); }
+  // window with night sky
+  const wx = W * 0.07, wy = H * 0.1, ww = W * 0.2, wh = H * 0.36; g.fillStyle = '#0b1230'; g.fillRect(wx, wy, ww, wh);
+  g.fillStyle = '#fff'; for (let i = 0; i < 14; i++) { const sx = wx + ((i * 53) % 100) / 100 * ww, sy = wy + ((i * 37) % 100) / 100 * wh * 0.8; g.globalAlpha = 0.5 + 0.5 * Math.sin(now / 600 + i); g.fillRect(sx, sy, 2, 2); } g.globalAlpha = 1;
+  g.fillStyle = '#f4e9b8'; g.beginPath(); g.arc(wx + ww * 0.72, wy + wh * 0.28, wh * 0.1, 0, 7); g.fill();
+  g.strokeStyle = '#d8cfe0'; g.lineWidth = 5; g.strokeRect(wx, wy, ww, wh); g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); g.moveTo(wx, wy + wh / 2); g.lineTo(wx + ww, wy + wh / 2); g.stroke();
+  // diplomas
+  for (const [fx, fy] of [[0.36, 0.14], [0.44, 0.2]]) { g.fillStyle = '#c9b27a'; g.fillRect(W * fx, H * fy, W * 0.065, H * 0.15); g.fillStyle = '#efe6cf'; g.fillRect(W * fx + 4, H * fy + 4, W * 0.065 - 8, H * 0.15 - 8); g.fillStyle = '#9b8f78'; for (let l = 0; l < 4; l++) g.fillRect(W * fx + 8, H * fy + 12 + l * 9, W * 0.065 - 16, 2); }
+  // bookshelf
+  const bx = W * 0.74, by = H * 0.06, bw = W * 0.22, bh = H * 0.5; g.fillStyle = '#3a2819'; g.fillRect(bx, by, bw, bh);
+  for (let r = 0; r < 3; r++) { const ry = by + 6 + r * (bh / 3); g.fillStyle = '#271a10'; g.fillRect(bx + 4, ry + bh / 3 - 12, bw - 8, 5); let x = bx + 8; for (let k = 0; k < 9; k++) { const w = 7 + ((k * 7 + r * 3) % 6), h = bh / 3 - 22 - ((k * 5 + r) % 10); g.fillStyle = ['#a33', '#37a', '#3a6', '#c93', '#838', '#2aa'][(k + r * 2) % 6]; g.fillRect(x, ry + bh / 3 - 12 - h, w, h); x += w + 2; if (x > bx + bw - 14) break; } }
+  // lamp glow and lamp
+  const lx = W * 0.64, lg = g.createRadialGradient(lx, H * 0.4, 4, lx, H * 0.4, H * 0.55); lg.addColorStop(0, 'rgba(255,214,140,.38)'); lg.addColorStop(1, 'rgba(255,214,140,0)'); g.fillStyle = lg; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#1d1a20'; g.fillRect(lx - 2, H * 0.4, 4, H * 0.3); g.fillStyle = '#f0d9a0'; g.beginPath(); g.moveTo(lx - 16, H * 0.4); g.lineTo(lx + 16, H * 0.4); g.lineTo(lx + 10, H * 0.3); g.lineTo(lx - 10, H * 0.3); g.fill();
+  // plant
+  const px = W * 0.31; g.fillStyle = '#6b3b2a'; g.fillRect(px - 12, H * 0.62, 24, H * 0.12); g.fillStyle = '#2f8a4f'; for (let k = 0; k < 7; k++) { g.beginPath(); g.ellipse(px + (k - 3) * 6, H * 0.56 - (k % 3) * 8, 5, 18, (k - 3) * 0.25, 0, 7); g.fill(); }
+  // rug in the person's colour, then the couch
+  g.save(); g.globalAlpha = 0.5; g.fillStyle = col; g.beginPath(); g.ellipse(W / 2, H * 0.86, W * 0.3, H * 0.09, 0, 0, 7); g.fill(); g.restore();
+  g.fillStyle = '#5e3a52'; g.beginPath(); g.roundRect(W * 0.3, H * 0.4, W * 0.4, H * 0.3, 14); g.fill(); // back
+  g.fillStyle = '#7a4d69'; g.beginPath(); g.roundRect(W * 0.26, H * 0.52, W * 0.09, H * 0.28, 12); g.fill(); g.beginPath(); g.roundRect(W * 0.65, H * 0.52, W * 0.09, H * 0.28, 12); g.fill(); // arms
+  g.fillStyle = '#8a5a78'; g.beginPath(); g.roundRect(W * 0.3, H * 0.66, W * 0.4, H * 0.14, 10); g.fill(); // seat
+}
 function thStage(){
   if (view !== 'memory') return;
   const c = $('thStage'), W = c.width, H = c.height, now = performance.now(), name = MEMV.sel;
@@ -987,11 +1026,8 @@ function thStage(){
   g2.clearRect(0, 0, W, H); g2.fillStyle = '#050505'; g2.fillRect(0, 0, W, H);
   if (name) {
     const p = { name, alive: true, you: false }, e = getSprite(p), col = e.color || colorOf(name);
-    const grd = g2.createRadialGradient(W / 2, H * 0.45, 10, W / 2, H * 0.45, H * 0.8); grd.addColorStop(0, 'rgba(255,255,255,.07)'); grd.addColorStop(1, 'rgba(0,0,0,0)'); g2.fillStyle = grd; g2.fillRect(0, 0, W, H);
-    g2.save(); g2.globalAlpha = 0.45; g2.fillStyle = col; g2.fillRect(W / 2 - H * 0.36, H * 0.12, H * 0.72, H * 0.62); g2.restore(); // lit panel behind them
-    g2.fillStyle = 'rgba(0,0,0,.35)'; g2.fillRect(W / 2 - H * 0.36, H * 0.12, H * 0.72, H * 0.62);
-    g2.globalAlpha = 0.55; g2.fillStyle = col; g2.fillRect(W / 2 - H * 0.36, H * 0.12, H * 0.72, H * 0.62); g2.globalAlpha = 1;
-    figure(p, W / 2, H * 0.86, H * 0.12, { speaking: now < TS.until, label: false });
+    thRoom(g2, W, H, col, now);
+    figure(p, W / 2, H * 0.86, H * 0.12, { speaking: now < TS.until, direct: true, label: false });
     g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillStyle = '#fff'; g2.font = `600 ${Math.round(H * 0.085)}px system-ui, sans-serif`; g2.shadowColor = '#000'; g2.shadowBlur = 8; g2.fillText(dn(name), W / 2, H * 0.07);
     g2.font = `500 ${Math.round(H * 0.052)}px system-ui, sans-serif`; g2.shadowBlur = 6;
     const txt = TS.thinking ? '…' : TS.text; if (txt) { const lines = thWrap(g2, txt, W * 0.86).slice(-3), lh = H * 0.066; lines.forEach((l, i) => g2.fillText(l, W / 2, H - 14 - (lines.length - 1 - i) * lh)); }

@@ -899,6 +899,7 @@ async function night() {
     doc.notes.push(`Night ${g.night}: you protected ${saved.name}.`);
     const r = await whyLine(doc, 'Doctor', saved.name, 'You protect one player from tonight\'s Mafia kill.');
     priv(r ? `[Doctor ${doc.name}] I decided to protect ${saved.name}. ${r}` : `[Doctor ${doc.name}] protects ${saved.name}`, doc.name);
+    await pace(r || 'protects'); // read out loud before the night moves on
     if (r) doc.notes.push(`Why: ${r}`);
   }
   // Sheriff
@@ -912,6 +913,7 @@ async function night() {
     sh.notes.push(`Night ${g.night}: you investigated ${t.name} → ${res}.`);
     const r = await whyLine(sh, 'Sheriff', t.name, 'You investigate one player tonight.');
     priv(`[Sheriff ${sh.name}] I need to investigate ${t.name}. ${r ? r + ' ' : ''}${res === 'Mafia' ? `${t.name}... is Mafia. I knew it!` : `${t.name} is not Mafia.`}`, sh.name); // the result is announced in the night, in the Sheriff's own voice
+    await pace(r || 'investigates');
   }
   // Vigilante: one shot, never Night 1
   let shot = null;
@@ -938,9 +940,9 @@ async function night() {
       j ||= {};
       const t = opts.find(o => String(j.target).toLowerCase().includes(o.name.toLowerCase()));
       if (t && Number(j.confidence) >= need) c = t.name;
-      else { const r = await whyLine(vig, 'Hold', 'Hold Fire', `You have one shot and decided NOT to use it tonight${t ? ` (your top suspect was ${t.name}, but you are only ${Number(j.confidence) || '?'}/10 sure)` : ''}.`); priv(`[Vigilante ${vig.name}] ${r ? r + ' I\'ll hold my fire for now.' : 'holds fire'}${t ? ` (top suspect ${t.name}, confidence ${Number(j.confidence) || '?'}/10, needed ${need})` : ''}`, vig.name); } // so you can see WHY the shot is not used
+      else { const r = await whyLine(vig, 'Hold', 'Hold Fire', `You have one shot and decided NOT to use it tonight${t ? ` (your top suspect was ${t.name}, but you are only ${Number(j.confidence) || '?'}/10 sure)` : ''}.`); priv(`[Vigilante ${vig.name}] ${r ? r + ' I\'ll hold my fire for now.' : 'holds fire'}${t ? ` (top suspect ${t.name}, confidence ${Number(j.confidence) || '?'}/10, needed ${need})` : ''}`, vig.name); await pace(r || 'holds fire'); } // so you can see WHY the shot is not used
     }
-    if (c !== 'SKIP' && byName(c)) { shot = byName(c); g.vigUsed = true; vig.notes.push(`Night ${g.night}: you used your one shot on ${shot.name}.`); const r = await whyLine(vig, 'Shoot', shot.name, 'You are using your one and only shot tonight.'); priv(r ? `[Vigilante ${vig.name}] ${r} I'm taking the shot. ${shot.name} is going down.` : `[Vigilante ${vig.name}] shoots ${shot.name}`, vig.name); }
+    if (c !== 'SKIP' && byName(c)) { shot = byName(c); g.vigUsed = true; vig.notes.push(`Night ${g.night}: you used your one shot on ${shot.name}.`); const r = await whyLine(vig, 'Shoot', shot.name, 'You are using your one and only shot tonight.'); priv(r ? `[Vigilante ${vig.name}] ${r} I'm taking the shot. ${shot.name} is going down.` : `[Vigilante ${vig.name}] shoots ${shot.name}`, vig.name); await pace(r || 'shoots'); }
   }
 
   // Resolve
@@ -1087,6 +1089,7 @@ async function day() {
     // Cloud models read everyone's reasons (so yours does not stand out). Small local models don't see AI reasons: they just copy them.
     const shortLine = `${v.name} votes ${c}`, fullLine = `${shortLine}${why ? ` — ${why}` : ''}`;
     console.log(fullLine); g.log.push(v.human || PROVIDER ? fullLine : shortLine); g.transcript.push({ t: 'public', line: fullLine });
+    await pace(fullLine); // the vote (and its reason) is read out loud before the next voter
     if (c !== 'SKIP') g.votesReceived[c] = (g.votesReceived[c] || 0) + 1;
     tally[c] = (tally[c] || 0) + 1;
     voteLines.push(`${v.name}→${c}`);
