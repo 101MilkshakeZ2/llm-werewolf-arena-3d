@@ -65,6 +65,7 @@ if (PROVIDER) {
 }
 const C = { dim: s => `\x1b[2m${s}\x1b[0m`, red: s => `\x1b[31m${s}\x1b[0m`, cyan: s => `\x1b[36m${s}\x1b[0m`, yel: s => `\x1b[33m${s}\x1b[0m`, bold: s => `\x1b[1m${s}\x1b[0m` };
 const strip = t => String(t).replace(/\x1b\[[0-9;]*m/g, '');
+function pick1(a) { return a.length ? a[Math.floor(Math.random() * a.length)] : null; }
 const rnd = n => Math.floor(Math.random() * n);
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1);[a[i], a[j]] = [a[j], a[i]]; } return a; };
 
@@ -131,6 +132,7 @@ const LESSON_EG = {
   Sheriff: 'I waited too long to claim and nobody believed my check, which was frustrating. Next time I will claim the moment I have a result.',
   Doctor: 'I protected myself on the first night and the save went to waste, which felt silly afterwards. Next time I will guard whoever the town trusts most.',
   Vigilante: 'I held my shot all game and died with it unused, which stung. Next time I will fire once two independent things point at the same person.',
+  'Serial Killer': 'I killed the loudest town voice and the Mafia got blamed, which felt almost too easy. Next time I will stay quiet in the daytime vote and let others lead.',
   Jester: 'I acted so suspicious that the town got careful around me, and I could feel the win slipping away. Next time I will make one shaky claim that sounds believable.'
 };
 async function curate(m, context, src, callFn, validNames, role) {
@@ -213,7 +215,7 @@ const memoryDefault = () => (args['no-memory'] ? false : args.memory === true ||
 const flagNames = () => (typeof args.names === 'string' ? [...new Set(args.names.split(',').map(s => s.trim()).filter(NAME_OK))] : null);
 const hello = () => ({
   t: 'hello', session: SESSION, phase: webPhase, provider: PROVIDER || (MOCK ? 'mock' : 'ollama (local)'), allNames: NAMES, display: DISPLAY, models: [...new Set([...MODELS, ...Object.values(MODEL_MAP)])],
-  defaults: { human: !args.spectate, name: typeof args.name === 'string' ? args.name : 'Milkshake', names: flagNames(), players: Math.min(15, Math.max(7, +args.players || 7)), mafia: +args.mafia || 0, vigilante: !args['no-vigilante'], jester: !args['no-jester'], vigStyle: args.vig === 'cautious' ? 'cautious' : 'bold', role: typeof args.role === 'string' ? args.role : 'random',
+  defaults: { human: !args.spectate, name: typeof args.name === 'string' ? args.name : 'Milkshake', names: flagNames(), players: Math.min(15, Math.max(7, +args.players || 7)), mafia: +args.mafia || 0, vigilante: !args['no-vigilante'], jester: !args['no-jester'], serial: !!args.serial, lover: !!args.lover, vigStyle: args.vig === 'cautious' ? 'cautious' : 'bold', role: typeof args.role === 'string' ? args.role : 'random',
     urgency: typeof args.urgency === 'string' ? args.urgency : 'balanced', discussion: +args.discussion || 1.75, memory: memoryDefault(), learn: learnOn(), hideNight: !!args['hide-night'], disguise: !args['no-disguise'], postgame: !args['no-postgame'] },
 });
 // Checks the settings sent by the setup screen. Returns an error text, or '' when they are fine.
@@ -227,13 +229,13 @@ function checkCfg(c) {
   const total = names.length + (c.human ? 1 : 0);
   if (total < 7 || total > 15) return `A game needs 7 to 15 players in total (you picked ${total}).`;
   if (![2, 3].includes(+c.mafia)) return 'Mafia count must be 2 or 3.';
-  if (c.human && c.role && !['random', 'Mafia', 'Doctor', 'Sheriff', 'Vigilante', 'Jester', 'Villager'].includes(c.role)) return 'Unknown role.';
+  if (c.human && c.role && !['random', 'Mafia', 'Doctor', 'Sheriff', 'Vigilante', 'Jester', 'Serial Killer', 'Villager'].includes(c.role)) return 'Unknown role.';
   return '';
 }
 function applyCfg(c) { // setup-screen settings simply overwrite the matching flags
   args.names = [...new Set(c.names.map(String))].join(',');
   args.spectate = !c.human; args.name = String(c.name || 'Milkshake').trim();
-  args.mafia = +c.mafia; args['no-vigilante'] = !c.vigilante && c.role !== 'Vigilante'; args['no-jester'] = !c.jester && c.role !== 'Jester'; args.vig = c.vigStyle === 'cautious' ? 'cautious' : 'bold'; args.role = c.human && c.role ? c.role : 'random';
+  args.mafia = +c.mafia; args['no-vigilante'] = !c.vigilante && c.role !== 'Vigilante'; args['no-jester'] = !c.jester && c.role !== 'Jester'; args.serial = !!c.serial || c.role === 'Serial Killer'; args.lover = !!c.lover; args.vig = c.vigStyle === 'cautious' ? 'cautious' : 'bold'; args.role = c.human && c.role ? c.role : 'random';
   if (['light', 'balanced', 'full'].includes(c.urgency)) args.urgency = c.urgency;
   if (+c.discussion) args.discussion = +c.discussion;
   args.memory = !!c.memory; args['no-memory'] = !c.memory; if (c.learn != null) args['no-learn'] = !c.learn; args['hide-night'] = !!c.hideNight; args['no-disguise'] = !c.disguise; args['no-postgame'] = c.postgame === false;
@@ -595,9 +597,11 @@ if (N < 7 || N > 15) { console.error(`A game needs 7 to 15 players in total; --n
 const nAI = HUMAN ? N - 1 : N;
 const mafiaCount = Math.min(Math.floor((N - 1) / 2), Math.max(1, Math.round(+args.mafia) || (N >= 11 ? 3 : 2)));
 let roles = [...Array(mafiaCount).fill('Mafia'), 'Doctor', 'Sheriff'];
-const WANT_ROLE = (typeof args.role === 'string' ? args.role : 'random').replace(/^./, ch => ch.toUpperCase()).toLowerCase() === 'random' ? null : ['Mafia', 'Doctor', 'Sheriff', 'Vigilante', 'Jester', 'Villager'].find(r => r.toLowerCase() === String(args.role).toLowerCase()) || null; // your chosen role (human seat only)
+const WANT_ROLE = (typeof args.role === 'string' ? args.role : 'random').replace(/^./, ch => ch.toUpperCase()).toLowerCase() === 'random' ? null : ['Mafia', 'Doctor', 'Sheriff', 'Vigilante', 'Jester', 'Serial Killer', 'Villager'].find(r => r.toLowerCase() === String(args.role).toLowerCase()) || null; // your chosen role (human seat only)
 if (!args['no-vigilante'] || (HUMAN && WANT_ROLE === 'Vigilante')) roles.push('Vigilante');
 if (!args['no-jester'] || (HUMAN && WANT_ROLE === 'Jester')) roles.push('Jester');
+if (args.serial || (HUMAN && WANT_ROLE === 'Serial Killer')) roles.push('Serial Killer');
+const HAS_SK = roles.includes('Serial Killer'), HAS_LOVER = !!args.lover;
 const HAS_JESTER = roles.includes('Jester');
 while (roles.length < N) roles.push('Villager');
 roles = shuffle(roles);
@@ -614,7 +618,18 @@ if (HUMAN && WANT_ROLE) { // swap roles so you get the one you picked; everyone 
 players.forEach((p, i) => { Object.assign(p, { role: roles[i], alive: true, notes: [], memory: '', revealed: null, lt: (LEARN && !p.human) ? loadLT(p.name) : null }); });
 const byName = n => players.find(p => p.name === n);
 const alive = () => players.filter(p => p.alive);
-const isMafia = p => p.role === 'Mafia';
+// team = who you win with. Normally your role decides it; a LOVER takes the team of the player they are bonded with.
+players.forEach(p => { p.team = p.role === 'Mafia' ? 'Mafia' : p.role === 'Serial Killer' ? 'SK' : p.role === 'Jester' ? 'Jester' : 'Town'; });
+if (HAS_LOVER) { // one town player is bonded with one other random player; if that player is Jester they become a plain Villager
+  const a = pick1(players.filter(q => q.team === 'Town')), b = a && pick1(players.filter(q => q !== a));
+  if (a && b) {
+    if (b.role === 'Jester') { b.role = 'Villager'; b.team = 'Town'; }
+    a.love = b.name; b.love = a.name; a.team = b.team;
+    for (const [x, y] of [[a, b], [b, a]]) x.loveNote = `You are bonded as LOVERS with ${y.name}. You are on the same team: ${y.team === 'Mafia' ? 'you both play for the MAFIA' : y.team === 'SK' ? 'you both play for the SERIAL KILLER and win together' : 'you both play for the TOWN'}. If one of you dies the other dies too, so protect each other. Nobody else knows about the bond until one of you dies.`;
+  }
+}
+const isMafia = p => p.team === 'Mafia', isSK = p => p.team === 'SK';
+const roleLbl = p => p.role + (p.love ? ', Lovers' : '');
 const human = HUMAN ? byName(HUMAN_NAME) : null;
 
 const g = { log: [], facts: [], hiddenPriv: [], votesReceived: {}, mafiaLog: [], claims: {}, night: 0, lastProtect: null, vigUsed: false, transcript: [] };
@@ -627,7 +642,7 @@ function emitState(over = false, talk = false) {
   if (!WEB) return;
   webEmit({ t: 'state', over, talk, me: human ? human.name : null, meAlive: human ? human.alive : false, players: players.map(p => ({
     name: p.name, alive: p.alive, you: !!p.human, revealed: p.revealed, model: all && p.model ? p.model.split('/').pop() : null,
-    role: all || p === human || (human && isMafia(human) && isMafia(p)) ? p.role : null })) });
+    role: all || p === human || (human && isMafia(human) && isMafia(p)) ? p.role : null, love: all || p === human || (human && human.love === p.name) ? p.love || null : null })) });
 }
 function pub(line) { g.log.push(strip(line)); g.transcript.push({ t: 'public', line }); console.log(line); }
 function priv(line, who = 'god') { // private info: shown to spectator, or to the human if it's theirs
@@ -648,13 +663,14 @@ function mafiaSay(line, quiet = false) { // quiet = the human typed it, so it is
 }
 
 // ---------- prompts ----------
-const RULES = `GAME RULES: Mafia game. Night: Mafia secretly choose a victim, the Doctor protects one player, the Sheriff checks one player (Mafia / Not Mafia), the Vigilante may shoot once. Morning: deaths are announced only as "X died" with no role or cause. Day: players discuss, then everyone votes for a player to execute or SKIPs. Most votes is executed; a tie or a SKIP win means nobody dies. An executed player is revealed only as "Mafia" or "Not Mafia". Town wins when all Mafia are dead; Mafia win when they equal or outnumber the rest.${HAS_JESTER ? ' There is also a JESTER (a neutral player on nobody\'s team): if the town votes the Jester out during the day, the game ends at once and the Jester wins alone, so the town LOSES. The Jester looks like a villager to the Sheriff (Not Mafia). Be careful about executing a player who seems to be asking for it.' : ''}`;
+const RULES = `GAME RULES: Mafia game. Night: Mafia secretly choose a victim, the Doctor protects one player, the Sheriff checks one player (Mafia / Not Mafia), the Vigilante may shoot once. Morning: deaths are announced only as "X died" with no role or cause. Day: players discuss, then everyone votes for a player to execute or SKIPs. Most votes is executed; a tie or a SKIP win means nobody dies. An executed player is revealed only as "Mafia" or "Not Mafia". Town wins when all Mafia (and the Serial Killer, if there is one) are dead; Mafia win when they equal or outnumber the rest (and the Serial Killer is dead).${HAS_SK ? ' There is also a SERIAL KILLER: a lone neutral killer who secretly kills one player EVERY night (separately from the Mafia, the Doctor can save from either), looks like Not Mafia to the Sheriff, and wins alone by killing until they equal or outnumber everyone else once the Mafia are dead.' : ''}${HAS_LOVER ? ' There are also two LOVERS: two players secretly bonded together who share a team, and if one dies the other dies of a broken heart. A dead Lover is revealed as Lovers.' : ''}${players.some(q => q.role === 'Jester') ? ' There is also a JESTER (a neutral player on nobody\'s team): if the town votes the Jester out during the day, the game ends at once and the Jester wins alone, so the town LOSES. The Jester looks like a villager to the Sheriff (Not Mafia). Be careful about executing a player who seems to be asking for it.' : ''}`;
 const ROLE_TEXT = {
   Mafia: 'You are MAFIA. Blend in, deflect suspicion and mislead the town during the day. Never admit you are Mafia.',
   Doctor: 'You are the DOCTOR. Each night you protect one living player (yourself allowed), never the same player two nights running.',
   Sheriff: 'You are the SHERIFF. Each night you learn if one player is Mafia or Not Mafia.',
   Vigilante: 'You are the VIGILANTE. Once per game, from Night 2 on, you may shoot a player. Never shoot yourself, a claimed power role, or a confirmed innocent.',
   Jester: 'You are the JESTER, a neutral role: you win ONLY if the town votes you out during the day, and then the game ends at once with you as the sole winner. You have no night power. If the Mafia or the Vigilante kill you at night, you lose. Get suspected and voted out, but never say you are the Jester and never be so obvious that people see through it.',
+  'Serial Killer': 'You are the SERIAL KILLER, a lone neutral killer. Each night you secretly kill one player (the Mafia kill separately, and the Doctor may save either victim). The Sheriff sees you as Not Mafia. You win alone when the Mafia are dead and you equal or outnumber everyone else. Pretend to be a harmless villager by day, never reveal your role, and keep from being voted out.',
   Villager: 'You are a plain VILLAGER with no power. Find the Mafia with logic and votes.',
 };
 // Prompt layout is deliberate: the system text and the PUBLIC LOG are identical for every player, and the
@@ -678,7 +694,7 @@ const ltText = p => {
 const publicLog = () => g.log.slice(-30).join('\n');
 const privateInfo = p => {
   const partners = isMafia(p) ? ` Your Mafia teammates: ${players.filter(q => isMafia(q) && q !== p).map(q => q.name).join(', ') || 'none'}.` : '';
-  return `\n\nYOU ARE ${p.name}. ${ROLE_TEXT[p.role]}${partners}${p.notes.length ? '\nYour private knowledge:\n- ' + p.notes.join('\n- ') : ''}${p.memory ? `\nYour own private notes from earlier days (nobody else can see them):\n${p.memory}` : ''}${ltText(p)}`;
+  return `\n\nYOU ARE ${p.name}. ${ROLE_TEXT[p.role]}${p.loveNote ? ' ' + p.loveNote : ''}${partners}${p.notes.length ? '\nYour private knowledge:\n- ' + p.notes.join('\n- ') : ''}${p.memory ? `\nYour own private notes from earlier days (nobody else can see them):\n${p.memory}` : ''}${ltText(p)}`;
 };
 const ctx = (p, night) => `PUBLIC LOG:\n${publicLog()}${night && isMafia(p) ? `\n\nMAFIA PRIVATE CHAT TONIGHT:\n${g.mafiaLog.slice(-12).join('\n')}` : ''}${privateInfo(p)}`;
 
@@ -847,6 +863,7 @@ const WHY_EXAMPLE = {
   Doctor: 'ChatGPT claimed Sheriff and caught Gemini. As the confirmed Sheriff, they are the most likely target for the Mafia tonight.',
   Shoot: 'Grok is the only uncleared player left. With one Mafia remaining, this is the shot that wins the game for town.',
   Hold: 'No hard info or claims make any shot risky. If I shoot I have a high chance of hitting NOT MAFIA.',
+  Serial: 'Grok has been loud and trusted by town. Killing a trusted player makes the Mafia look guilty of it and keeps me hidden.',
   Mafia: 'Mistral is the confirmed Sheriff and the Doctor is dead. If the Sheriff checks me we lose.',
 };
 async function whyLine(p, kind, who, what) {
@@ -859,6 +876,15 @@ async function whyLine(p, kind, who, what) {
 }
 
 // ---------- phases ----------
+// Lovers: when one dies the other dies of a broken heart, and the second death reveals Mafia / Not Mafia plus "Lovers".
+function heartbreak(d) {
+  const q = d.love && byName(d.love);
+  if (!q || !q.alive) return null;
+  q.alive = false; const tag = isMafia(q) ? 'Mafia' : 'Not Mafia'; q.revealed = tag + ', Lovers';
+  g.facts.push(`${d.name} and ${q.name} were LOVERS: ${q.name} died of a broken heart. ${q.name} was ${tag}.`);
+  pub(`${q.name}, ${d.name}'s Lover, died of a broken heart. They were: ${isMafia(q) ? C.red(tag) : tag}, Lovers.`);
+  return q;
+}
 async function night() {
   g.night++; inNight = true; WORDCAP = 25;
   g.mafiaLog = [];
@@ -889,6 +915,22 @@ async function night() {
   const killTarget = tied.length ? byName(tied[rnd(tied.length)]) : null;
   mafiaSay(`[Mafia] submitted: ${mafias.map((m, i) => `${m.name}→${votes[i]}`).join(', ')}  (kill: ${killTarget?.name})`);
   if (killTarget) { (g.kills ||= []).push(`night ${g.night}: ${killTarget.name}`); for (const m of players.filter(q => isMafia(q) && !q.human)) { m.notes = m.notes.filter(x => !x.startsWith('Your team targeted')); m.notes.push(`Your team targeted ${g.kills.join('; ')}.`); } } // so the Mafia remember whom they attacked (a target who survived was probably saved by the Doctor)
+
+  // Serial Killer: a second, separate kill every night
+  let skTarget = null;
+  const sk = al.find(p => p.role === 'Serial Killer');
+  if (sk) {
+    const opts = al.filter(p => !isSK(p));
+    if (opts.length) {
+      skTarget = byName(await choose(sk, opts, 'You are the Serial Killer. Choose who to kill tonight (the Mafia pick their own victim separately).', { night: true }));
+      if (skTarget) {
+        sk.notes.push(`Night ${g.night}: you tried to kill ${skTarget.name}.`);
+        const r = await whyLine(sk, 'Serial', skTarget.name, 'You are the Serial Killer and kill one player tonight.');
+        priv(r ? `[Serial Killer ${sk.name}] I decided to kill ${skTarget.name}. ${r}` : `[Serial Killer ${sk.name}] kills ${skTarget.name}`, sk.name);
+        await pace(r || 'kills');
+      }
+    }
+  }
 
   // Doctor
   let saved = null;
@@ -950,9 +992,10 @@ async function night() {
   pub(C.yel(`\n===== MORNING ${g.night} =====`));
   const dead = new Set();
   if (killTarget && killTarget !== saved) dead.add(killTarget);
+  if (skTarget && skTarget !== saved) dead.add(skTarget);
   if (shot && shot !== saved) dead.add(shot);
   if (!dead.size) pub('Nobody died last night.');
-  for (const d of dead) { d.alive = false; pub(`${d.name} died.`); }
+  for (const d of dead) { if (!d.alive) continue; d.alive = false; pub(`${d.name} died.`); const q = heartbreak(d); if (q) dead.add(q); }
   g.facts.push(`Night ${g.night}: ${dead.size ? [...dead].map(d => d.name).join(' and ') + ' died' : 'nobody died, so the Mafia kill was BLOCKED (Doctor save) or the Mafia did not kill. A Doctor claiming to have protected someone that night is CONSISTENT with this, and the person they protected is probably NOT Mafia (Mafia would not be protected by a Town Doctor by choice of the kill target)'}.`);
   emitState();
 }
@@ -1098,14 +1141,15 @@ async function day() {
   const top = Math.max(...Object.values(tally));
   const leaders = Object.keys(tally).filter(k => tally[k] === top);
   if (leaders.length !== 1 || leaders[0] === 'SKIP') { g.facts.push(`Day ${g.night}: nobody was executed.`); return pub('No one is executed.'); }
-  const x = byName(leaders[0]); x.alive = false; x.revealed = x.role === 'Jester' ? 'Jester' : isMafia(x) ? 'Mafia' : 'Not Mafia';
+  const x = byName(leaders[0]); x.alive = false; x.revealed = x.role === 'Jester' ? 'Jester' : (isMafia(x) ? 'Mafia' : 'Not Mafia') + (x.love ? ', Lovers' : '');
   if (x.role === 'Jester') { // the town fell for it: the game ends right now and the Jester wins alone
     g.jesterWin = x; g.facts.push(`Day ${g.night}: ${x.name} was executed and was the JESTER.`);
     pub(`${x.name} is executed (${top} votes). They were: ${C.yel('the JESTER')}!`);
     return emitState();
   }
   g.facts.push(`Day ${g.night}: ${x.name} was executed and was ${isMafia(x) ? 'Mafia' : 'Not Mafia'}.`);
-  pub(`${x.name} is executed (${top} votes). They were: ${isMafia(x) ? C.red('Mafia') : 'Not Mafia'}.`);
+  pub(`${x.name} is executed (${top} votes). They were: ${isMafia(x) ? C.red('Mafia') : 'Not Mafia'}${x.love ? ', Lovers' : ''}.`);
+  heartbreak(x);
   emitState();
 }
 
@@ -1131,9 +1175,11 @@ async function updateMemories() {
 }
 
 function winner() {
-  const m = alive().filter(isMafia).length, t = alive().length - m;
-  if (m === 0) return 'TOWN';
-  if (m >= t) return 'MAFIA';
+  const al = alive(), m = al.filter(isMafia).length, k = al.filter(isSK).length, t = al.length - m - k;
+  if (!al.length) return 'NOBODY'; // e.g. the last Mafia and the Serial Killer killed each other
+  if (!m && !k) return 'TOWN';
+  if (!k && m >= t) return 'MAFIA';
+  if (!m && k >= t) return 'SERIAL-KILLER';
   return null;
 }
 
@@ -1163,16 +1209,16 @@ console.log(`Models: ${[...new Set(players.filter(p => !p.human).map(p => p.mode
 console.log('Players: ' + players.map(p => p.name + (p.human ? ' (you)' : `[${p.model.split('/').pop().split(':')[0]}]`)).join(', '));
 emitState();
 if (human) console.log(C.cyan(`\nYou are ${HUMAN_NAME}, role: ${human.role}${isMafia(human) ? `. Teammates: ${players.filter(q => isMafia(q) && q !== human).map(q => q.name).join(', ')}` : ''}`));
-else players.forEach(p => console.log(C.dim(`  ${p.name}: ${p.role}`)));
+else players.forEach(p => console.log(C.dim(`  ${p.name}: ${roleLbl(p)}`)));
 pub(`Game starts. Players: ${players.map(p => p.name).join(', ')}.`);
 
-const winText = w => w === 'JESTER' ? `the JESTER (${g.jesterWin?.name}, voted out by the town, so the town and the Mafia both lost)` : w;
+const winText = w => w === 'SERIAL-KILLER' ? 'the SERIAL KILLER (alone: the town and the Mafia both lost)' : w === 'NOBODY' ? 'NOBODY (everyone died)' : w === 'JESTER' ? `the JESTER (${g.jesterWin?.name}, voted out by the town, so the town and the Mafia both lost)` : w;
 async function learnFromGame(win) {
   if (!LEARN) return;
   const ais = players.filter(p => !p.human);
   if (!ais.length) return;
   console.log(C.dim('  (the AIs are reflecting on the game and updating their long-term memory…)'));
-  const reveal = players.map(p => `${p.name}=${p.role}${p.alive ? '' : ' (dead)'}`).join(', ');
+  const reveal = players.map(p => `${p.name}=${roleLbl(p)}${p.alive ? '' : ' (dead)'}`).join(', ');
   const pubLines = g.log.slice(-(90 + players.length)).join('\n').slice(-6000);
   const names = players.map(q => q.name);
   const one = async p => {
@@ -1212,7 +1258,7 @@ async function postGame(win) {
   const label = 'TRASH TALK'; WORDCAP = 45;
   pub(C.yel(`\n===== POST GAME ${label} =====`));
   g.transcript.push({ t: 'public', line: `(Everyone speaks exactly once.)` });
-  const reveal = players.map(p => `${p.name}=${p.role}${p.alive ? '' : ' (dead)'}`).join(', ');
+  const reveal = players.map(p => `${p.name}=${roleLbl(p)}${p.alive ? '' : ' (dead)'}`).join(', ');
   const mafiaTail = g.mafiaLog.length ? `\nThe Mafia's private night chat (now public):\n${g.mafiaLog.slice(-12).join('\n')}` : '';
   const situation = `POST GAME TRASH TALK. The game is over and ${winText(win)} won. All roles are now revealed: ${reveal}.${mafiaTail}\nThis is TRASH TALK: banter, roast, brag, taunt, tease, gloat, or laugh at yourself. Be funny and a little savage (friendly rivalry, never cruel). Name names and call out specific plays, lies, and mistakes from this game. Everyone gets exactly ONE message, so make it a good one: 2 or 3 punchy sentences, not a one-liner and not a speech. You may talk about your real role now. Stay in character.`;
   queued.length > 1 && queued.splice(1); qsync();
@@ -1245,7 +1291,7 @@ while (!win) {
   if (!(win = winner())) await updateMemories();
 }
 pub(C.yel(`\n===== ${win} WINS =====`));
-pub('Roles: ' + players.map(p => `${p.name}=${p.role}`).join(', '));
+pub('Roles: ' + players.map(p => `${p.name}=${roleLbl(p)}`).join(', '));
 emitState(true, !args['no-postgame']);
 await postGame(win);
 emitState(true);

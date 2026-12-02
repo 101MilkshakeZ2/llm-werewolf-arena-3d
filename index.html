@@ -140,8 +140,8 @@
       <div class="rowf"><span>Mafia:</span>
         <label><input type="radio" name="mafia" value="0" checked> auto</label><label><input type="radio" name="mafia" value="2"> 2</label><label><input type="radio" name="mafia" value="3"> 3</label>
         <label><input type="checkbox" checked disabled> Doctor</label><label><input type="checkbox" checked disabled> Sheriff</label>
-        <label><input type="checkbox" id="vig" checked> Vigilante</label> <label><select id="vigStyle" title="how willing the AI Vigilante is to shoot"><option value="bold">bold shooter</option><option value="cautious">cautious (old)</option></select></label> <label><input type="checkbox" id="jester" checked> Jester</label></div>
-      <div class="rowf" id="roleRow"><span>My role:</span><select id="myRole"><option value="random">random</option><option>Mafia</option><option>Doctor</option><option>Sheriff</option><option>Vigilante</option><option>Jester</option><option>Villager</option></select><span class="note">only when you take a seat; everyone else is dealt randomly</span></div>
+        <label><input type="checkbox" id="vig" checked> Vigilante</label> <label><select id="vigStyle" title="how willing the AI Vigilante is to shoot"><option value="bold">bold shooter</option><option value="cautious">cautious (old)</option></select></label> <label><input type="checkbox" id="jester" checked> Jester</label> <label><input type="checkbox" id="serial"> Serial Killer</label> <label><input type="checkbox" id="lover"> Lovers</label></div>
+      <div class="rowf" id="roleRow"><span>My role:</span><select id="myRole"><option value="random">random</option><option>Mafia</option><option>Doctor</option><option>Sheriff</option><option>Vigilante</option><option>Jester</option><option>Serial Killer</option><option>Villager</option></select><span class="note">only when you take a seat; everyone else is dealt randomly</span></div>
       <div id="mafWarn" class="note" style="color:#ff8a80;margin-top:4px"></div>
     </fieldset>
     <fieldset><legend>Talking</legend>
@@ -304,7 +304,7 @@ function drawRoster(players){
     d.append(n);
     const tags = [];
     if (p.you) tags.push(['you', 'you']);
-    if (p.role) tags.push([p.role, p.role]); else if (p.revealed) tags.push([p.revealed, p.revealed === 'Mafia' ? 'Mafia' : '']);
+    if (p.role) tags.push([p.role + (p.love ? ', Lovers' : ''), p.role]); else if (p.revealed) tags.push([p.revealed, p.revealed === 'Mafia' ? 'Mafia' : '']);
     if (p.model) tags.push([p.model, '']);
     if (tags.length) { const t = document.createElement('span'); t.className = 'tag'; for (const [text, cls] of tags) { const s = document.createElement('span'); s.className = cls; s.textContent = text; if (t.childNodes.length) t.append(' · '); t.append(s); } d.append(t); }
     r.append(d);
@@ -338,7 +338,7 @@ function buildLobby(h){
   }
   document.querySelector(`input[name=seat][value=${d.human ? 'play' : 'watch'}]`).checked = true;
   $('myName').value = d.name || 'Milkshake';
-  $('disguise').checked = d.disguise !== false; $('vig').checked = d.vigilante !== false; $('jester').checked = d.jester !== false; $('vigStyle').value = d.vigStyle || 'bold'; $('myRole').value = d.role || 'random';
+  $('disguise').checked = d.disguise !== false; $('vig').checked = d.vigilante !== false; $('jester').checked = d.jester !== false; $('serial').checked = !!d.serial; $('lover').checked = !!d.lover; $('vigStyle').value = d.vigStyle || 'bold'; $('myRole').value = d.role || 'random';
   (document.querySelector(`input[name=mafia][value="${d.mafia || 0}"]`) || document.querySelector('input[name=mafia][value="0"]')).checked = true;
   $('disc').value = d.discussion || 1.75; $('urgency').value = d.urgency || 'balanced';
   $('memory').checked = !!d.memory; $('learn').checked = d.learn !== false; $('hideNight').checked = !!d.hideNight; $('postgame').checked = d.postgame !== false;
@@ -371,7 +371,7 @@ function readCfg(){
   const modelMap = {}; for (const s of document.querySelectorAll('#cast select')) if (s.value && names.includes(s.dataset.name)) modelMap[s.dataset.name] = s.value;
   const mf = +document.querySelector('input[name=mafia]:checked').value;
   return { human: playing(), name: $('myName').value.trim() || 'Milkshake', names, modelMap, models: $('models').value, mafia: mf || (total >= 11 ? 3 : 2), mafiaChoice: mf,
-    vigilante: $('vig').checked || $('myRole').value === 'Vigilante', jester: $('jester').checked || $('myRole').value === 'Jester', vigStyle: $('vigStyle').value, role: playing() ? $('myRole').value : 'random', discussion: +$('disc').value || 1.75, urgency: $('urgency').value, memory: $('memory').checked, learn: $('learn').checked, hideNight: $('hideNight').checked, postgame: $('postgame').checked, disguise: $('disguise').checked };
+    vigilante: $('vig').checked || $('myRole').value === 'Vigilante', jester: $('jester').checked || $('myRole').value === 'Jester', serial: $('serial').checked || $('myRole').value === 'Serial Killer', lover: $('lover').checked, vigStyle: $('vigStyle').value, role: playing() ? $('myRole').value : 'random', discussion: +$('disc').value || 1.75, urgency: $('urgency').value, memory: $('memory').checked, learn: $('learn').checked, hideNight: $('hideNight').checked, postgame: $('postgame').checked, disguise: $('disguise').checked };
 }
 $('lobby').addEventListener('change', count); $('disc').addEventListener('input', count);
 $('rndBtn').onclick = () => randomCast(Math.min(15, Math.max(1, +$('rndN').value || 6)));
@@ -499,7 +499,7 @@ function leaveReplay(){ replayTimer = null; if (window.speechSynthesis && VX.on)
 
 // ================= TOWN VIEW (canvas, drawn from the same game lines as the log) =================
 const T = { talk: false, scene: 'day', players: [], speaker: null, actor: null, target: null, text: '', votes: {}, over: null, sprites: {}, list: null, listVer: 0, fade: 0 };
-const ROLE_COL = { Mafia: '#ff6b61', Doctor: '#5fd68a', Sheriff: '#5cc8ff', Vigilante: '#c792ff', Jester: '#ffb454', Villager: '#d0d7de', 'Not Mafia': '#d0d7de' };
+const ROLE_COL = { Mafia: '#ff6b61', Doctor: '#5fd68a', Sheriff: '#5cc8ff', Vigilante: '#c792ff', Jester: '#ffb454', 'Serial Killer': '#ff8a3d', 'Mafia, Lovers': '#ff6b61', 'Not Mafia, Lovers': '#ff8fc8', Villager: '#d0d7de', 'Not Mafia': '#d0d7de' };
 const normKey = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 const cv = $('town'); let cx = cv.getContext('2d');
 let W = 0, H = 0;
@@ -569,6 +569,7 @@ function townFeed(t){
   if ((m = t.match(/^\[Mafia\] ([\w-]+): (.+)$/))) { go('mafia'); T.speaker = m[1]; T.text = m[2]; return; }
   if ((m = t.match(/^\[Doctor ([\w-]+)\] (?:protects ([\w-]+)|I decided to protect ([\w-]+)\.\s*(.*))$/))) { go('doctor'); T.actor = T.speaker = m[1]; T.target = m[2] || m[3]; T.text = m[4] ? `I decided to protect ${T.target}. ${m[4]}` : `${m[1]} protects ${T.target} tonight.`; return; }
   if ((m = t.match(/^\[Sheriff ([\w-]+)\] (?:checks ([\w-]+): (.+)|I need to investigate ([\w-]+)\.\s*(.*))$/))) { go('sheriff'); T.actor = T.speaker = m[1]; T.target = m[2] || m[4]; T.text = m[2] ? `${m[2]} is: ${m[3]}.` : `I need to investigate ${m[4]}. ${m[5]}`; return; }
+  if ((m = t.match(/^\[Serial Killer ([\w-]+)\] (.+)$/))) { go('night'); T.actor = T.speaker = m[1]; T.text = /^kills /.test(m[2]) ? `${m[1]} ${m[2]}.` : m[2]; return; }
   if ((m = t.match(/^\[Vigilante ([\w-]+)\] (.+)$/))) { go('vigilante'); T.actor = T.speaker = m[1]; T.target = (m[2].match(/shoots ([\w-]+)/) || m[2].match(/([\w-]+) is going down/) || [])[1] || null; T.text = /^(shoots|holds fire)/.test(m[2]) ? `${m[1]} ${m[2]}.` : m[2]; return; }
   if ((m = t.match(/^([\w-]+) votes ([\w-]+)(?: [—-] (.*))?$/)) && pk(m[1])) {
     go('day'); T.votes[m[1]] = m[2]; T.speaker = m[1]; T.text = `${m[1]} votes ${m[2]}${m[3] ? ' — ' + m[3] : ''}`; return; }
