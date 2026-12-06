@@ -15,6 +15,12 @@
   .btn.go{background:var(--acc);color:#04210a;border:0;font-weight:700;padding:8px 18px}
   .btn.go:hover{color:#04210a;filter:brightness(1.1)}
   .hide{display:none!important}
+  /* setup screen: the slowly turning town shows through behind it */
+  body.lobbybg #townWrap{position:fixed;inset:0;z-index:0;flex:none}
+  body.lobbybg #app{position:relative;z-index:1;border-color:transparent}
+  body.lobbybg #top{background:rgba(13,17,23,.55)}
+  body.lobbybg #lobby{background:rgba(9,12,17,.58);backdrop-filter:blur(1.5px)}
+  body.lobbybg #lobby fieldset{background:rgba(13,17,23,.5)}
   #app{display:flex;flex-direction:column;height:100%;max-width:1180px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
   #top{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--dim);flex-wrap:wrap}
   #top b{color:var(--acc);letter-spacing:.08em}
@@ -119,12 +125,25 @@
     <span id="conn">connecting…</span>
   </div>
 
+  <!-- setup camera sliders -->
+  <div id="orbPanel" class="hide" style="position:fixed;right:12px;bottom:12px;z-index:9;display:flex;flex-direction:column;align-items:flex-end;gap:6px;font-size:12px">
+   <button class="btn" id="orbToggle">hide camera sliders</button>
+   <div id="orbBody" style="background:rgba(13,17,23,.88);border:1px solid var(--line);border-radius:8px;padding:10px 12px;width:250px">
+    <b style="color:var(--acc)">Setup camera</b>
+    <div class="rowf" style="gap:6px"><span style="width:60px">height</span><input type="range" id="orbH" min="1.2" max="9" step="0.1" style="flex:1"><b id="orbHv" style="width:34px;text-align:right"></b></div>
+    <div class="rowf" style="gap:6px"><span style="width:60px">tilt °</span><input type="range" id="orbT" min="0" max="65" step="0.5" style="flex:1"><b id="orbTv" style="width:34px;text-align:right"></b></div>
+    <div class="rowf" style="gap:6px"><span style="width:60px">turn (s)</span><input type="range" id="orbS" min="10" max="120" step="1" style="flex:1"><b id="orbSv" style="width:34px;text-align:right"></b></div>
+    <div class="rowf" style="gap:6px"><button class="btn" id="orbPeek">peek: hide menu</button><button class="btn" id="orbCopy">copy values</button></div>
+    <div class="note" id="orbNote" style="margin-top:4px"></div>
+   </div>
+  </div>
+
   <!-- setup screen -->
   <div id="lobby" class="hide">
     <h2>NEW GAME</h2>
     <div class="sub">Models from: <span id="prov"></span>. Your choices are remembered for next time.</div>
     <fieldset><legend>You</legend>
-      <div class="rowf"><label><input type="radio" name="seat" value="play" checked> Take a seat</label> as <input type="text" id="myName" size="12" maxlength="20" value="Milkshake"><img id="myThumb" class="thumb" alt="">
+      <div class="rowf"><label><input type="radio" name="seat" value="play" checked> Take a seat</label> as <input type="text" id="myName" size="12" maxlength="20" value="milkshake"><img id="myThumb" class="thumb" alt="">
         <label><input type="radio" name="seat" value="watch"> Just watch (AI-only game, all roles visible)</label></div>
       <div class="rowf"><label><input type="checkbox" id="disguise" checked> Disguise me</label><span class="note">the AIs are never told a human is playing, and they read your text tidied up</span></div>
     </fieldset>
@@ -141,7 +160,7 @@
         <label><input type="radio" name="mafia" value="0" checked> auto</label><label><input type="radio" name="mafia" value="2"> 2</label><label><input type="radio" name="mafia" value="3"> 3</label>
         <label><input type="checkbox" checked disabled> Doctor</label><label><input type="checkbox" checked disabled> Sheriff</label>
         <label><input type="checkbox" id="vig" checked> Vigilante</label> <label><select id="vigStyle" title="how willing the AI Vigilante is to shoot"><option value="bold">bold shooter</option><option value="cautious">cautious (old)</option></select></label> <label><input type="checkbox" id="jester" checked> Jester</label> <label><input type="checkbox" id="serial"> Serial Killer</label> <label><input type="checkbox" id="lover"> Lovers</label></div>
-      <div class="rowf" id="roleRow"><span>My role:</span><select id="myRole"><option value="random">random</option><option>Mafia</option><option>Doctor</option><option>Sheriff</option><option>Vigilante</option><option>Jester</option><option>Serial Killer</option><option>Villager</option></select><span class="note">only when you take a seat; everyone else is dealt randomly</span></div>
+      <div class="rowf" id="roleRow"><span>My role:</span><select id="myRole"><option value="random">random</option><option>Mafia</option><option>Doctor</option><option>Sheriff</option><option>Vigilante</option><option>Jester</option><option>Serial Killer</option><option>Lover</option><option>Villager</option></select><span class="note">only when you take a seat; everyone else is dealt randomly</span></div>
       <div id="mafWarn" class="note" style="color:#ff8a80;margin-top:4px"></div>
     </fieldset>
     <fieldset><legend>Talking</legend>
@@ -216,15 +235,31 @@ const log = $('log'), txt = $('txt'), slider = $('slider');
 const TONES = ['0 · muted, stay quiet','1 · chill','2 · chill','3 · calm','4 · calm','5 · normal','6 · keen','7 · keen','8 · pushy','9 · pushy','10 · NOW!'];
 const COLORS = ['#79c0ff','#ff9bce','#7ee787','#e3b341','#d2a8ff','#ffa657','#56d4dd','#ff7b72','#a5d6ff','#f2cc60','#bc8cff','#9be9a8','#ffb1c1'];
 const colorOf = n => { let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
-const dn = n => DISP[n] || n;
+const dn = n => ACT[n] || n; // on-screen text and chat: the REAL name
+const hd = n => DISP[n] || n; // the DISPLAY name: only used above the characters' heads
 const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const store = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
-let talking = false, DISP = {}, me = null, meAlive = false, known = new Set(), view = 'none', mode = 'live', info = null, gameOver = false, prompting = false;
+let talking = false, DISP = {}, ACT = {}, me = null, meAlive = false, known = new Set(), view = 'none', mode = 'live', info = null, gameOver = false, prompting = false;
 let lastMsg = null, pendingTime = null, es = null, replayTimer = null;
 
+const tw0 = { el: null, home: null, next: null };
+function lobbyBg(on){ // lend the 3D town to the setup screen: it moves behind everything while you pick, and goes back when the game starts
+  const tw = $('townWrap'); if (!tw) return;
+  if (on && !document.body.classList.contains('lobbybg')) { tw0.el = tw; tw0.home = tw.parentNode; tw0.next = tw.nextSibling; document.body.prepend(tw); document.body.classList.add('lobbybg'); T.scene = 'day'; T.fade = 0; }
+  else if (!on && document.body.classList.contains('lobbybg')) { document.body.classList.remove('lobbybg'); tw0.home.insertBefore(tw, tw0.next && tw0.next.parentNode === tw0.home ? tw0.next : null); }
+}
+function orbInit(){
+  const upd = () => { $('orbHv').textContent = OC.h.toFixed(1); $('orbTv').textContent = OC.t.toFixed(1); $('orbSv').textContent = OC.s; };
+  for (const [id, k, sk] of [['orbH', 'h', 'orb-h3'], ['orbT', 't', 'orb-t3'], ['orbS', 's', 'orb-s3']]) { const el = $(id); el.value = OC[k]; el.oninput = () => { OC[k] = +el.value; store.set(sk, String(OC[k])); upd(); }; }
+  $('orbPeek').onclick = () => { const l = $('lobby'); const hid = l.style.display === 'none'; l.style.display = hid ? '' : 'none'; $('top').style.display = hid ? '' : 'none'; for (const im of document.querySelectorAll('img.thumb')) im.style.display = hid ? '' : 'none'; $('orbPeek').textContent = hid ? 'peek: hide menu' : 'peek: show menu'; };
+  $('orbCopy').onclick = () => { const t = `height ${OC.h.toFixed(1)}, tilt ${OC.t.toFixed(1)}, turn ${OC.s}s`; try { navigator.clipboard.writeText(t); } catch {} $('orbNote').textContent = 'copied: ' + t; };
+  const sync = () => { $('orbBody').classList.toggle('hide', !OC.open); $('orbToggle').textContent = OC.open ? 'hide camera sliders' : 'show camera sliders'; };
+  $('orbToggle').onclick = () => { OC.open = !OC.open; store.set('orb-open', OC.open); sync(); };
+  sync(); upd();
+}
 function show(v){ // lobby | game | replays
-  view = v;
+  view = v; lobbyBg(v === 'lobby'); $('orbPanel').classList.toggle('hide', v !== 'lobby'); if (v !== 'lobby') { $('lobby').style.display = ''; $('top').style.display = ''; for (const im of document.querySelectorAll('img.thumb')) im.style.display = ''; }
   $('lobby').classList.toggle('hide', v !== 'lobby');
   $('replays').classList.toggle('hide', v !== 'replays');
   $('memScreen').classList.toggle('hide', v !== 'memory');
@@ -264,7 +299,7 @@ function addLine(raw, kind){
   if (stick) log.scrollTop = log.scrollHeight;
 }
 function stamp(el, who){ if (pendingTime && pendingTime.who === who) { const s = document.createElement('span'); s.className = 'ms'; s.textContent = pendingTime.s + 's'; el.append(s); } pendingTime = null; }
-const NOT_NAMES = /^(Models|Players|Options|Roles|Tokens|Cost|Browser UI|Transcript)$/;
+const NOT_NAMES = /^(Models|Players|Options|Roles|Tokens|Cost|Browser UI|Transcript)$/i;
 function renderOne(line, kind){
   const a = ansi(line), t = a.plain;
   let m;
@@ -278,7 +313,7 @@ function renderOne(line, kind){
   const d = document.createElement('div'); d.className = 'row';
   const isName = n => known.size ? known.has(n) : !NOT_NAMES.test(n);
   if (kind === 'notes') { d.className = 'row notes'; d.textContent = t; }
-  else if ((m = t.match(/^(\[Mafia\] )?([A-Z][A-Za-z0-9-]+): (.+)$/)) && isName(m[2])) {
+  else if ((m = t.match(/^(\[Mafia\] )?([A-Za-z][A-Za-z0-9-]+): (.+)$/)) && isName(m[2])) {
     d.className = 'row msg' + (m[2] === me ? ' me' : '');
     const w = document.createElement('span'); w.className='who'; w.style.color = m[1] ? 'var(--red)' : colorOf(m[2]); w.textContent = (m[1]||'') + dn(m[2]) + ': ';
     const x = document.createElement('span'); x.className='t'; x.textContent = m[3]; if (m[1]) x.style.color = '#ffb3ad';
@@ -304,7 +339,7 @@ function drawRoster(players){
     d.append(n);
     const tags = [];
     if (p.you) tags.push(['you', 'you']);
-    if (p.role) tags.push([p.role + (p.love ? ', Lovers' : ''), p.role]); else if (p.revealed) tags.push([p.revealed, p.revealed === 'Mafia' ? 'Mafia' : '']);
+    if (p.role) tags.push([p.role === 'Lover' ? 'Lover' : p.role + (p.love ? ', Lovers' : ''), p.role]); else if (p.revealed) tags.push([p.revealed, p.revealed === 'Mafia' ? 'Mafia' : '']);
     if (p.model) tags.push([p.model, '']);
     if (tags.length) { const t = document.createElement('span'); t.className = 'tag'; for (const [text, cls] of tags) { const s = document.createElement('span'); s.className = cls; s.textContent = text; if (t.childNodes.length) t.append(' · '); t.append(s); } d.append(t); }
     r.append(d);
@@ -316,15 +351,22 @@ function buildLobby(h){
   $('prov').textContent = h.provider;
   const saved = store.get('mafia-setup') || {};
   const d = Object.assign({}, h.defaults, saved.provider === h.provider ? saved.cfg : {});
+  { // the browser remembers your last setup: move seat names saved before the rename onto the new IDs, and drop seats that no longer exist (Z2)
+    const OLD = { 'chatgpt-luna': 'gpt-luna', 'chatgpt-terra': 'gpt-terra', 'gemini-flash': 'gemini-hydrogen', 'gemini-lite': 'mistral-nemo', mistral: 'mistral-small' }, GONE = new Set(['z2']);
+    const fix = n => { const k = String(n).toLowerCase(); if (GONE.has(k)) return null; const t = OLD[k] || k; return h.allNames.includes(t) ? t : (h.allNames.includes(n) ? n : (OLD[k] || k === 'milkshake' ? t : n)); };
+    d.names = [...new Set((d.names || []).map(fix).filter(Boolean))];
+    if (d.modelMap && typeof d.modelMap === 'object') { const mm = {}; for (const [n, m] of Object.entries(d.modelMap)) { const t = fix(n); if (t && !/^lmstudio/i.test(String(m))) mm[t] = m; } d.modelMap = mm; }
+    if (/^milkshake$/i.test(d.name || '')) d.name = 'milkshake';
+  }
   const picked = new Set(d.names && d.names.length ? d.names : []);
   const cast = $('cast'); cast.innerHTML = '';
   const extra = (d.names || []).filter(n => !h.allNames.includes(n));
   for (const n of [...h.allNames, ...extra]) {
     const row = document.createElement('div'); row.className = 'seat';
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'c_' + n; cb.dataset.name = n; cb.checked = picked.has(n); cb.onchange = count;
-    const lb = document.createElement('label'); lb.htmlFor = cb.id; lb.textContent = (h.display || {})[n] || n; lb.style.color = colorOf(n);
+    const lb = document.createElement('label'); lb.htmlFor = cb.id; lb.textContent = (h.actual || {})[n] || n; lb.title = `${n}  |  shown above heads as: ${(h.display || {})[n] || n}`; lb.style.color = colorOf(n);
     const sel = document.createElement('select'); sel.dataset.name = n;
-    const models = [...new Set([...(h.models || []), ...Object.values(d.modelMap || {})])];
+    const models = [...new Set([...(h.models || []), ...Object.values(d.modelMap || {})])]
     for (const [v, text] of [['', 'auto'], ...models.map(m => [m, m.split('/').pop()])]) { const o = document.createElement('option'); o.value = v; o.textContent = text; sel.append(o); }
     { const o = document.createElement('option'); o.value = '__other'; o.textContent = 'other…'; sel.append(o); }
     sel.value = (d.modelMap || {})[n] || '';
@@ -337,7 +379,7 @@ function buildLobby(h){
     row.append(cb, lb, sel); cast.append(row);
   }
   document.querySelector(`input[name=seat][value=${d.human ? 'play' : 'watch'}]`).checked = true;
-  $('myName').value = d.name || 'Milkshake';
+  $('myName').value = d.name || 'milkshake';
   $('disguise').checked = d.disguise !== false; $('vig').checked = d.vigilante !== false; $('jester').checked = d.jester !== false; $('serial').checked = !!d.serial; $('lover').checked = !!d.lover; $('vigStyle').value = d.vigStyle || 'bold'; $('myRole').value = d.role || 'random';
   (document.querySelector(`input[name=mafia][value="${d.mafia || 0}"]`) || document.querySelector('input[name=mafia][value="0"]')).checked = true;
   $('disc').value = d.discussion || 1.75; $('urgency').value = d.urgency || 'balanced';
@@ -350,7 +392,7 @@ function buildLobby(h){
 }
 const seatBoxes = () => [...document.querySelectorAll('#cast input[type=checkbox]')];
 const playing = () => document.querySelector('input[name=seat]:checked').value === 'play';
-function randomCast(n){ const b = seatBoxes().sort(() => Math.random() - .5); b.forEach((c, i) => c.checked = i < n); count(); }
+function randomCast(n){ const all = seatBoxes(), b = all.slice().sort(() => Math.random() - .5); all.forEach(c => c.checked = false); b.forEach((c, i) => c.checked = i < n); count(); }
 function count(){
   const ai = seatBoxes().filter(c => c.checked).length, total = ai + (playing() ? 1 : 0);
   $('count').textContent = `${ai}  (total ${total})`; $('count').classList.toggle('bad', total < 7 || total > 15);
@@ -370,8 +412,8 @@ function readCfg(){
   const names = seatBoxes().filter(c => c.checked).map(c => c.dataset.name), total = names.length + (playing() ? 1 : 0);
   const modelMap = {}; for (const s of document.querySelectorAll('#cast select')) if (s.value && names.includes(s.dataset.name)) modelMap[s.dataset.name] = s.value;
   const mf = +document.querySelector('input[name=mafia]:checked').value;
-  return { human: playing(), name: $('myName').value.trim() || 'Milkshake', names, modelMap, models: $('models').value, mafia: mf || (total >= 11 ? 3 : 2), mafiaChoice: mf,
-    vigilante: $('vig').checked || $('myRole').value === 'Vigilante', jester: $('jester').checked || $('myRole').value === 'Jester', serial: $('serial').checked || $('myRole').value === 'Serial Killer', lover: $('lover').checked, vigStyle: $('vigStyle').value, role: playing() ? $('myRole').value : 'random', discussion: +$('disc').value || 1.75, urgency: $('urgency').value, memory: $('memory').checked, learn: $('learn').checked, hideNight: $('hideNight').checked, postgame: $('postgame').checked, disguise: $('disguise').checked };
+  return { human: playing(), name: $('myName').value.trim() || 'milkshake', names, modelMap, models: $('models').value, mafia: mf || (total >= 11 ? 3 : 2), mafiaChoice: mf,
+    vigilante: $('vig').checked || $('myRole').value === 'Vigilante', jester: $('jester').checked || $('myRole').value === 'Jester', serial: $('serial').checked || $('myRole').value === 'Serial Killer', lover: $('lover').checked || $('myRole').value === 'Lover', vigStyle: $('vigStyle').value, role: playing() ? $('myRole').value : 'random', discussion: +$('disc').value || 1.75, urgency: $('urgency').value, memory: $('memory').checked, learn: $('learn').checked, hideNight: $('hideNight').checked, postgame: $('postgame').checked, disguise: $('disguise').checked };
 }
 $('lobby').addEventListener('change', count); $('disc').addEventListener('input', count);
 $('rndBtn').onclick = () => randomCast(Math.min(15, Math.max(1, +$('rndN').value || 6)));
@@ -402,7 +444,11 @@ $('startBtn').onclick = async () => {
 // ---------- playing ----------
 function showPrompt(p){
   prompting = true; $('dock').classList.add('live'); txt.disabled = false; txt.placeholder = 'type a message, Enter to send. To vote with a reason: Name: reason';
-  $('hint').textContent = p.kind === 'say' ? (p.talk ? 'TRASH TALK: your turn, say your piece (Enter on an empty box = pass)' : 'Your turn: say something (Enter on an empty box = pass)') : p.kind === 'reason' ? 'Reason for your vote? (optional, Enter to skip)' : (p.task || p.q);
+  $('hint').textContent = p.kind === 'say' ? (p.talk ? 'TRASH TALK: your turn, say your piece (Enter on an empty box = pass)' : 'Your turn: say something (Enter on an empty box = pass)') : p.kind === 'reason' ? (p.q || 'Your reason? (optional, Enter to skip)').replace(/\s*\n.*$/s, '') : (p.task || p.q);
+  { // your own night turn: walk into your room before you pick, so you are standing in it while you choose and explain
+    const tk = String(p.task || ''), room = p.kind === 'choose' && me ? (/protect/i.test(tk) ? 'doctor' : /investigate/i.test(tk) ? 'sheriff' : /Serial Killer/i.test(tk) ? 'serial' : /shoot/i.test(tk) ? 'vigilante' : /kill target/i.test(tk) ? 'mafia' : null) : null;
+    if (room && typeof T !== 'undefined') { if (T.scene !== room) { T.fade = 1; T.scene = room; } T.actor = me; T.speaker = null; T.target = null; T.text = 'Your turn: pick your target.'; }
+  }
   const o = $('opts'); o.innerHTML = '';
   const add = (text, fn) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = text; b.onclick = fn; o.append(b); };
   if (p.kind === 'say') add('pass', () => send('', true));
@@ -427,7 +473,7 @@ $('newBtn').onclick = async () => { $('newBtn').disabled = true; await fetch('/r
 
 function onEvent(ev){
   if (ev.t === 'hello') { // a fresh connection: the server now replays the whole game so far
-    DISP = ev.display || {}; loadSpriteList(); info = ev; gameOver = ev.phase === 'over'; me = null; meAlive = false; known = new Set(); mode = 'live';
+    DISP = ev.display || {}; ACT = ev.actual || {}; loadSpriteList(); info = ev; gameOver = ev.phase === 'over'; me = null; meAlive = false; known = new Set(); mode = 'live';
     clearLog(); clearPrompt(); $('roster').innerHTML = ''; $('newBtn').disabled = false; $('notesL').classList.add('hide'); VX.mute = true; vxTell();
     if (ev.phase === 'lobby') { buildLobby(ev); show('lobby'); } else show('game');
     return;
@@ -499,7 +545,7 @@ function leaveReplay(){ replayTimer = null; if (window.speechSynthesis && VX.on)
 
 // ================= TOWN VIEW (canvas, drawn from the same game lines as the log) =================
 const T = { talk: false, scene: 'day', players: [], speaker: null, actor: null, target: null, text: '', votes: {}, over: null, sprites: {}, list: null, listVer: 0, fade: 0 };
-const ROLE_COL = { Mafia: '#ff6b61', Doctor: '#5fd68a', Sheriff: '#5cc8ff', Vigilante: '#c792ff', Jester: '#ffb454', 'Serial Killer': '#ff8a3d', 'Mafia, Lovers': '#ff6b61', 'Not Mafia, Lovers': '#ff8fc8', Villager: '#d0d7de', 'Not Mafia': '#d0d7de' };
+const ROLE_COL = { Mafia: '#ff6b61', Doctor: '#5fd68a', Sheriff: '#5cc8ff', Vigilante: '#c792ff', Jester: '#ffb454', 'Serial Killer': '#ff8a3d', Lover: '#ff8fc8', 'Mafia, Lovers': '#ff6b61', 'Not Mafia, Lovers': '#ff8fc8', Villager: '#d0d7de', 'Not Mafia': '#d0d7de' };
 const normKey = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 const cv = $('town'); let cx = cv.getContext('2d');
 let W = 0, H = 0;
@@ -530,9 +576,12 @@ function getSprite(p){
   let e = T.sprites[p.name]; if (e) return e;
   if (!T.list && location.protocol !== 'file:') return { img: null, ok: false, color: null }; // list not loaded yet (page refresh): don't cache a miss
   e = T.sprites[p.name] = { img: null, ok: false, color: null };
+  // Body colour = the average of the four corners of the sprite. One exception: Milkshake 6.8 always wears #EC7578 (the owner's favourite Among Us colour).
+  const FIXED = { milkshake: '#ec7578' }[normKey(p.name)];
+  if (FIXED) e.color = FIXED;
   const f = spriteFile(p); if (!f) return e;
   const im = new Image();
-  im.onload = () => { e.ok = true; try { e.color = cornerColor(im); } catch {} };
+  im.onload = () => { e.ok = true; if (!FIXED) try { e.color = cornerColor(im); } catch {} };
   im.src = (location.protocol === 'file:' ? 'sprites/' : '/sprites/') + encodeURIComponent(f);
   e.img = im; return e;
 }
@@ -543,10 +592,11 @@ const R = (x, y, w, h, c) => { cx.fillStyle = c; cx.fillRect(x, y, w, h); };
 const rr = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }; // fixed pseudo-random numbers, so scenery never flickers
 const pk = n => T.players.find(p => p.name === n);
 const dnText = (s, esc2) => { // one pass: a seat id becomes its display name, but text that ALREADY says the display name ('DeepSeek 4.1') is left alone, so it never turns into 'DeepSeek 4.1 4.1'
-  const keys = [...new Set([...Object.keys(DISP), ...Object.values(DISP)])].filter(Boolean).sort((a, b) => b.length - a.length);
+  const keys = [...new Set([...Object.keys(ACT), ...Object.keys(DISP), ...Object.values(DISP)])].filter(Boolean).sort((a, b) => b.length - a.length);
   if (!keys.length) return String(s);
   const re = new RegExp('(?<![\\w-])(' + keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w-])', 'g');
-  return String(s).replace(re, k => DISP[k] !== undefined ? (esc2 ? esc2(DISP[k]) : DISP[k]) : k);
+  const real = k => { if (ACT[k] !== undefined) return ACT[k]; const i = Object.keys(DISP).find(x => DISP[x] === k); return i !== undefined ? ACT[i] : undefined; };
+  return String(s).replace(re, k => { const r = real(k); return r !== undefined ? (esc2 ? esc2(r) : r) : k; });
 };
 
 function townRoster(players){
@@ -569,7 +619,8 @@ function townFeed(t){
   if ((m = t.match(/^\[Mafia\] ([\w-]+): (.+)$/))) { go('mafia'); T.speaker = m[1]; T.text = m[2]; return; }
   if ((m = t.match(/^\[Doctor ([\w-]+)\] (?:protects ([\w-]+)|I decided to protect ([\w-]+)\.\s*(.*))$/))) { go('doctor'); T.actor = T.speaker = m[1]; T.target = m[2] || m[3]; T.text = m[4] ? `I decided to protect ${T.target}. ${m[4]}` : `${m[1]} protects ${T.target} tonight.`; return; }
   if ((m = t.match(/^\[Sheriff ([\w-]+)\] (?:checks ([\w-]+): (.+)|I need to investigate ([\w-]+)\.\s*(.*))$/))) { go('sheriff'); T.actor = T.speaker = m[1]; T.target = m[2] || m[4]; T.text = m[2] ? `${m[2]} is: ${m[3]}.` : `I need to investigate ${m[4]}. ${m[5]}`; return; }
-  if ((m = t.match(/^\[Serial Killer ([\w-]+)\] (.+)$/))) { go('night'); T.actor = T.speaker = m[1]; T.text = /^kills /.test(m[2]) ? `${m[1]} ${m[2]}.` : m[2]; return; }
+  if ((m = t.match(/^\[Serial Killer\] ([\w-]+): (.+)$/))) { go('serial'); T.actor = T.speaker = m[1]; T.target = (m[2].match(/Tonight, ([\w-]+) dies/) || [])[1] || null; T.text = m[2]; return; }
+  if ((m = t.match(/^\[Serial Killer ([\w-]+)\] (.+)$/))) { go('serial'); T.actor = T.speaker = m[1]; T.target = (m[2].match(/kills ([\w-]+)/) || m[2].match(/Tonight, ([\w-]+) dies/) || [])[1] || null; T.text = /^kills /.test(m[2]) ? `${m[1]} ${m[2]}.` : m[2]; return; }
   if ((m = t.match(/^\[Vigilante ([\w-]+)\] (.+)$/))) { go('vigilante'); T.actor = T.speaker = m[1]; T.target = (m[2].match(/shoots ([\w-]+)/) || m[2].match(/([\w-]+) is going down/) || [])[1] || null; T.text = /^(shoots|holds fire)/.test(m[2]) ? `${m[1]} ${m[2]}.` : m[2]; return; }
   if ((m = t.match(/^([\w-]+) votes ([\w-]+)(?: [—-] (.*))?$/)) && pk(m[1])) {
     go('day'); T.votes[m[1]] = m[2]; T.speaker = m[1]; T.text = `${m[1]} votes ${m[2]}${m[3] ? ' — ' + m[3] : ''}`; return; }
@@ -621,7 +672,7 @@ function figure(p, x, y, u, o = {}){
   box(-0.57 * u, -2.1 * u, 1.14 * u, 1.25 * u, col); R(0.22 * u, -2.1 * u, 0.35 * u, 1.25 * u, 'rgba(0,0,0,.14)');
   const hx = -0.5 * u, hy = -3.15 * u + bob;
   if (e.ok) cx.drawImage(e.img, hx, hy, u, u);
-  else { R(hx, hy, u, u, col); cx.fillStyle = 'rgba(255,255,255,.9)'; cx.font = `700 ${u * 0.45}px sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(dnText(p.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase(), 0, hy + u / 2); }
+  else { R(hx, hy, u, u, col); cx.fillStyle = 'rgba(255,255,255,.9)'; cx.font = `700 ${u * 0.45}px sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(hd(p.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase(), 0, hy + u / 2); }
   cx.strokeRect(hx, hy, u, u);
   cx.restore();
   if (o.label !== false) label(p, x, y, u, o);
@@ -635,7 +686,7 @@ function label(p, x, y, u, o){
   const role = p.role || p.revealed;
   let ny = top;
   if (role && p.alive !== undefined) { outlined(role, x, top, fs * 0.92, ROLE_COL[role] || '#d0d7de', 700); ny = top - fs * 1.1; }
-  outlined((p.alive === false && !T.talk ? '✝ ' : '') + dnText(p.name) + (p.you ? ' (you)' : ''), x, ny, fs, p.alive || T.talk ? '#f1f5f9' : '#9aa4ae');
+  outlined((p.alive === false && !T.talk ? '✝ ' : '') + hd(p.name) + (p.you ? ' (you)' : ''), x, ny, fs, p.alive || T.talk ? '#f1f5f9' : '#9aa4ae');
   if (spk(o, p) && (p.alive || T.talk)) { cx.fillStyle = '#ffffff'; cx.beginPath(); const ty = ny - fs * 1.5; cx.moveTo(x, ty + fs * 0.7); cx.lineTo(x - fs * 0.45, ty); cx.lineTo(x + fs * 0.45, ty); cx.fill(); }
 }
 // Is this character really talking right now? With voices on: only while their voice is playing. Voices off: roughly as long as it takes to read the line.
@@ -659,92 +710,10 @@ function subtitle(){
   const lh = fs * 1.3; let y = H - 22 - (lines.length - 1) * lh;
   for (const l of lines) { outlined(l, W / 2, y, fs, '#ffffff', 600); y += lh; }
 }
-function windows(x, y, w, h, night, seed){
-  const cols = Math.max(2, Math.floor(w / (H * 0.05))), rows = Math.max(2, Math.floor(h / (H * 0.06)));
-  const cw = w / (cols + 1), rh = h / (rows + 1);
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const on = rr(seed * 31 + r * 7 + c) > 0.45;
-    R(x + cw * (c + 0.6), y + rh * (r + 0.5), cw * 0.55, rh * 0.5, night ? (on ? '#f3c780' : '#4d4670') : (on ? '#f7d9b5' : '#c5d8e8'));
-  }
-}
-function sky(top, bot, h){ const g = cx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, top); g.addColorStop(1, bot); R(0, 0, W, h, g); }
-function glow(x, y, r, c){ const g = cx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = g; cx.fillRect(x - r, y - r, r * 2, r * 2); }
-function tree(x, y, s, night){ R(x - s * 0.06, y - s * 0.25, s * 0.12, s * 0.25, '#4a3523'); cx.fillStyle = night ? '#1f4a35' : '#3f9a52'; for (let i = 0; i < 3; i++) { cx.beginPath(); cx.moveTo(x, y - s * (0.95 - i * 0.2)); cx.lineTo(x - s * (0.3 + i * 0.12), y - s * (0.25 + i * 0.15)); cx.lineTo(x + s * (0.3 + i * 0.12), y - s * (0.25 + i * 0.15)); cx.fill(); } }
-function lamp(x, y, s, night){ R(x - s * 0.02, y - s, s * 0.04, s, '#1b1f27'); if (night) glow(x, y - s, s * 0.9, 'rgba(255,200,120,.55)'); cx.fillStyle = night ? '#ffe3a8' : '#f4f4f0'; cx.beginPath(); cx.arc(x, y - s, s * 0.07, 0, 7); cx.fill(); }
-
-function sceneTown(night){
-  const hz = H * 0.58;
-  sky(night ? '#171233' : '#8cc0e4', night ? '#35295c' : '#dcebf2', hz);
-  if (night) { cx.fillStyle = '#e8e4cf'; cx.beginPath(); cx.arc(W * 0.8, H * 0.16, H * 0.06, 0, 7); cx.fill(); glow(W * 0.8, H * 0.16, H * 0.25, 'rgba(230,225,190,.25)'); for (let i = 0; i < 40; i++) R(rr(i) * W, rr(i + 99) * hz * 0.7, 2, 2, 'rgba(255,255,255,.7)'); }
-  const bw = W / 8;
-  for (let i = -1; i < 9; i++) { const bh = H * (0.2 + Math.floor(rr(i + 5) * 5) * 0.05), x = i * bw, y = hz - bh; R(x, y, bw * 0.94, bh, night ? shade('#3b3563', 0.75 + rr(i) * 0.3) : shade('#7f96b3', 0.85 + rr(i) * 0.25)); windows(x, y, bw * 0.94, bh, night, i + 3); }
-  R(0, hz, W, H - hz, night ? '#1d3a31' : '#8fb18f');
-  cx.fillStyle = night ? '#3a3a52' : '#cbc4b0'; cx.beginPath(); cx.ellipse(W / 2, H * 0.7, W * 0.47, H * 0.25, 0, 0, 7); cx.fill();
-  cx.strokeStyle = night ? '#4a4a66' : '#b9b19a'; cx.lineWidth = 3; cx.stroke();
-  tree(W * 0.07, H * 0.66, H * 0.34, night); tree(W * 0.94, H * 0.7, H * 0.38, night); tree(W * 0.16, H * 0.6, H * 0.22, night);
-  lamp(W * 0.22, H * 0.74, H * 0.3, night); lamp(W * 0.78, H * 0.74, H * 0.3, night); lamp(W * 0.36, H * 0.6, H * 0.2, night); lamp(W * 0.64, H * 0.6, H * 0.2, night);
-  // players stand in a ring
-  const list = T.players, n = list.length; if (!n) return;
-  const cxp = W / 2, cyp = H * 0.7, rx = W * 0.37, ry = H * 0.16, base = Math.min(H * 0.05, W * 0.04, W / (n * 1.9 + 2));
-  const pos = list.map((p, i) => { const a = Math.PI / 2 + (i / n) * Math.PI * 2, y = cyp + Math.sin(a) * ry, persp = 0.8 + 0.4 * ((y - (cyp - ry)) / (2 * ry)); return { p, x: cxp + Math.cos(a) * rx, y, u: base * persp }; }).sort((a, b) => a.y - b.y);
-  for (const q of pos) figure(q.p, q.x, q.y, q.u, { speaking: q.p.name === T.speaker });
-  // vote arrows + counts
-  const cnt = {};
-  for (const [from, to] of Object.entries(T.votes)) { const a = pk(from), b = pk(to); if (!a || !b || !a._x || !b._x) continue; cnt[to] = (cnt[to] || 0) + 1;
-    const x1 = a._x, y1 = a._y - 3.4 * a._u, x2 = b._x, y2 = b._y - 3.5 * b._u, mx = (x1 + x2) / 2, my = Math.min(y1, y2) - H * 0.08;
-    cx.strokeStyle = 'rgba(255,92,80,.85)'; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(x1, y1); cx.quadraticCurveTo(mx, my, x2, y2); cx.stroke();
-    const ang = Math.atan2(y2 - my, x2 - mx); cx.fillStyle = 'rgba(255,92,80,.95)'; cx.beginPath(); cx.moveTo(x2, y2); cx.lineTo(x2 - 12 * Math.cos(ang - 0.45), y2 - 12 * Math.sin(ang - 0.45)); cx.lineTo(x2 - 12 * Math.cos(ang + 0.45), y2 - 12 * Math.sin(ang + 0.45)); cx.fill(); }
-  for (const [to, c] of Object.entries(cnt)) { const b = pk(to); cx.fillStyle = '#d6372c'; cx.beginPath(); cx.arc(b._x + b._u * 0.95, b._y - 3.4 * b._u, Math.max(9, b._u * 0.34), 0, 7); cx.fill(); outlined(String(c), b._x + b._u * 0.95, b._y - 3.4 * b._u + Math.max(9, b._u * 0.34) * 0.35, Math.max(11, b._u * 0.4), '#fff', 700); }
-  if (night) R(0, 0, W, H, 'rgba(8,8,40,.22)');
-}
-function frame3(x, y, w, h, inner){ R(x - 4, y - 4, w + 8, h + 8, '#3a2a1c'); R(x, y, w, h, inner); }
-function sceneMafia(){
-  R(0, 0, W, H, '#240a10'); R(0, H * 0.7, W, H * 0.3, '#12050a'); R(0, 0, W * 0.07, H, '#5b1018'); R(W * 0.93, 0, W * 0.07, H, '#5b1018');
-  glow(W / 2, H * 0.55, H * 0.9, 'rgba(210,40,40,.38)'); glow(W / 2, H * 0.12, H * 0.5, 'rgba(255,150,90,.3)');
-  frame3(W * 0.16, H * 0.14, W * 0.17, H * 0.32, '#3b2230'); frame3(W * 0.62, H * 0.12, W * 0.24, H * 0.26, '#4a3b22'); R(W * 0.67, H * 0.17, W * 0.1, H * 0.1, '#1b1b1b');
-  R(W * 0.1, H * 0.62, W * 0.2, H * 0.08, '#0c0406');
-  const alive = T.players.filter(p => p.alive && p.role === 'Mafia'); const sp = pk(T.speaker);
-  const who = alive.length ? alive : sp ? [sp] : [];
-  const u = Math.min(H * 0.09, W / (who.length * 2.6 + 2)); who.forEach((p, i) => figure(p, W * (i + 1) / (who.length + 1), H * 0.86, u, { speaking: p.name === T.speaker }));
-  R(0, 0, W, H, 'rgba(30,0,0,.15)');
-}
-function sceneDoctor(){
-  R(0, 0, W, H * 0.7, '#cfd9df'); R(0, H * 0.58, W, H * 0.07, '#1f4a63');
-  for (let r = 0; r < 8; r++) for (let c = 0; c < 22; c++) R(c * W / 20 - (r % 2) * W / 40, H * 0.65 + r * H * 0.045, W / 20, H * 0.045, (r + c) % 2 ? '#b9c3cb' : '#aab6bf');
-  glow(W / 2, 0, H, 'rgba(255,255,255,.5)');
-  R(W * 0.06, H * 0.22, W * 0.14, H * 0.42, '#e8eef1'); R(W * 0.06, H * 0.22, W * 0.14, 3, '#9aa7b0'); R(W * 0.125, H * 0.3, W * 0.012, H * 0.08, '#d6372c'); R(W * 0.105, H * 0.325, W * 0.052, H * 0.018, '#d6372c');
-  frame3(W * 0.26, H * 0.12, W * 0.14, H * 0.3, '#9ec3a0'); frame3(W * 0.43, H * 0.14, W * 0.12, H * 0.26, '#d9a88b'); frame3(W * 0.6, H * 0.1, W * 0.2, H * 0.32, '#8db0d8'); frame3(W * 0.84, H * 0.16, W * 0.11, H * 0.28, '#a5a0c9');
-  const a = pk(T.actor); if (a) figure(a, W / 2, H * 0.9, H * 0.11, { speaking: true });
-  desk('#eef1f4', '#cfd6dc');
-}
-function desk(top, front){
-  cx.fillStyle = top; cx.beginPath(); cx.moveTo(W * 0.27, H * 0.76); cx.lineTo(W * 0.73, H * 0.76); cx.lineTo(W * 0.77, H * 0.82); cx.lineTo(W * 0.23, H * 0.82); cx.fill();
-  R(W * 0.23, H * 0.82, W * 0.54, H * 0.18, front); R(W * 0.24, H * 0.84, W * 0.1, H * 0.12, 'rgba(0,0,0,.12)');
-  R(W * 0.3, H * 0.775, W * 0.07, H * 0.02, '#222'); R(W * 0.62, H * 0.77, W * 0.06, H * 0.03, '#e6dfc8');
-}
-function sceneSheriff(){
-  R(0, 0, W, H, '#2c2d3d'); R(0, H * 0.7, W, H * 0.3, '#3b3446'); glow(W / 2, H * 0.3, H * 0.8, 'rgba(255,230,190,.22)');
-  frame3(W * 0.05, H * 0.2, W * 0.16, H * 0.4, '#d8d4cf'); frame3(W * 0.79, H * 0.2, W * 0.16, H * 0.4, '#bfc3cf');
-  const bx = W * 0.26, by = H * 0.06, bw = W * 0.48, bh = H * 0.5; frame3(bx, by, bw, bh, '#b88c5a');
-  const list = T.players, n = Math.max(1, list.length), th = Math.min(H * 0.085, bw / (n * 0.7 + 2)); const pts = list.map((p, i) => { const a = (i / n) * Math.PI * 2 + 0.5; return { p, x: bx + bw / 2 + Math.cos(a) * bw * 0.36 * (0.7 + 0.3 * rr(i + 40)), y: by + bh / 2 + Math.sin(a) * bh * 0.36 * (0.7 + 0.3 * rr(i + 70)) }; });
-  cx.strokeStyle = 'rgba(200,40,40,.75)'; cx.lineWidth = 2; for (let i = 0; i < pts.length; i++) for (const j of [1, 3]) { const q = pts[(i + j) % pts.length]; cx.beginPath(); cx.moveTo(pts[i].x, pts[i].y); cx.lineTo(q.x, q.y); cx.stroke(); }
-  for (const q of pts) { const e = getSprite(q.p); cx.save(); if (!q.p.alive) cx.globalAlpha = 0.35; R(q.x - th / 2 - 3, q.y - th / 2 - 3, th + 6, th + 6, '#f4efe4'); if (e.ok) cx.drawImage(e.img, q.x - th / 2, q.y - th / 2, th, th); else R(q.x - th / 2, q.y - th / 2, th, th, e.color || colorOf(q.p.name)); cx.fillStyle = '#d6372c'; cx.beginPath(); cx.arc(q.x, q.y - th / 2 - 3, 3, 0, 7); cx.fill(); cx.restore();
-    if (q.p.name === T.target) { cx.strokeStyle = '#ffdf5d'; cx.lineWidth = 4; cx.strokeRect(q.x - th / 2 - 6, q.y - th / 2 - 6, th + 12, th + 12); } }
-  const a = pk(T.actor); if (a) figure(a, W / 2, H * 0.92, H * 0.105, { speaking: true });
-  desk('#8a6a48', '#6e5238');
-}
-function sceneVigilante(){
-  sky('#1a1535', '#3a2d63', H * 0.75); cx.fillStyle = '#e8e4cf'; cx.beginPath(); cx.arc(W * 0.82, H * 0.17, H * 0.07, 0, 7); cx.fill(); glow(W * 0.82, H * 0.17, H * 0.3, 'rgba(230,225,190,.25)');
-  for (let i = 0; i < 50; i++) R(rr(i) * W, rr(i + 77) * H * 0.4, 2, 2, 'rgba(255,255,255,.7)');
-  const bw = W / 6; for (let i = -1; i < 7; i++) { const bh = H * (0.28 + Math.floor(rr(i + 9) * 4) * 0.07), x = i * bw, y = H * 0.74 - bh; R(x, y, bw * 0.9, bh, shade('#2f2852', 0.8 + rr(i + 2) * 0.35)); windows(x, y, bw * 0.9, bh, true, i + 11); }
-  R(0, H * 0.74, W, H * 0.26, '#2d2850'); R(0, H * 0.72, W, H * 0.04, '#4b437a');
-  const a = pk(T.actor); if (a) figure(a, W * 0.45, H * 0.92, H * 0.11, { speaking: true });
-  R(W * 0.62, H * 0.84, W * 0.1, H * 0.1, '#7a4a2a'); R(W * 0.62, H * 0.84, W * 0.1, 4, '#9a6a44'); cx.strokeStyle = '#15151c'; cx.lineWidth = Math.max(4, H * 0.012); cx.beginPath(); cx.moveTo(W * 0.56, H * 0.832); cx.lineTo(W * 0.78, H * 0.822); cx.stroke(); R(W * 0.6, H * 0.826, W * 0.05, H * 0.014, '#15151c');
-  if (T.target) { const t = pk(T.target); if (t) { const e = getSprite(t), s = H * 0.1; cx.save(); cx.globalAlpha = 0.9; R(W * 0.83, H * 0.3, s + 8, s + 8, '#f4efe4'); if (e.ok) cx.drawImage(e.img, W * 0.83 + 4, H * 0.3 + 4, s, s); cx.strokeStyle = '#ff4d3f'; cx.lineWidth = 4; cx.strokeRect(W * 0.83 - 6, H * 0.3 - 6, s + 20, s + 20); cx.restore(); } }
-}
-// ---- 3D town (town3d.js + three.min.js). Falls back to the flat drawing when WebGL or the files are missing. ----
-let use3d = store.get('mafia-3d') !== 'off', t3state = null, is3d = false; // t3state: null = not tried, true = running, false = failed
-const t3api = { isSpeaking, getSprite, colorOf, initials: p => dnText(p.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() };
+// ---- 3D town (town3d.js + three.min.js). 3D only: if WebGL or the files are missing you get a message instead. ----
+let use3d = true, t3state = null, is3d = false; // t3state: null = not tried, true = running, false = failed
+const OC = { h: +store.get('orb-h3') || 4.6, t: store.get('orb-t3') == null ? 32 : +store.get('orb-t3'), s: +store.get('orb-s3') || 53, open: store.get('orb-open') !== false }; // setup-screen camera: height 4.6, tilt 32 deg, one turn per 53 s
+const t3api = { get orbit() { return view === 'lobby'; }, get orbitH() { return OC.h; }, get orbitTilt() { return OC.t; }, get orbitSec() { return OC.s; }, isSpeaking, getSprite, colorOf, initials: p => hd(p.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() };
 let camFollow = store.get('mafia-cam') !== 'wide';
 function camLabel(){ skinLabel(); bodyLabel(); const b = $('camBtn'); b.textContent = camFollow ? 'Cam: follow speaker' : 'Cam: wide (default)'; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); if (window.Town3D) Town3D.follow = camFollow; }
 $('camBtn').onclick = () => { camFollow = !camFollow; store.set('mafia-cam', camFollow ? 'follow' : 'wide'); camLabel(); };
@@ -797,7 +766,7 @@ function bodyLabel(){ townStyleLabel(); const b = $('bodyBtn'); b.textContent = 
 $('bodyBtn').onclick = () => { BODY = BODIES[(BODIES.findIndex(b => b[0] === BODY) + 1) % BODIES.length][0]; store.set('mafia-bodies', BODY); if (BODY === 'minecraft') aiSkinsLoad(); bodyLabel(); };
 if (BODY === 'minecraft') aiSkinsLoad();
 if (location.protocol !== 'file:') skinLoad();
-$('t3Btn').onclick = () => { use3d = !use3d; store.set('mafia-3d', use3d ? 'on' : 'off'); t3Label(); };
+$('t3Btn').classList.add('hide'); // the flat 2D town is gone: the town is always 3D
 t3Label();
 function overlay3d(){
   const list = T.players.filter(p => p._on).sort((a, b) => b._d - a._d);
@@ -810,7 +779,7 @@ function overlay3d(){
     const ang = Math.atan2(y2 - my, x2 - mx); cx.fillStyle = 'rgba(255,92,80,.95)'; cx.beginPath(); cx.moveTo(x2, y2); cx.lineTo(x2 - 13 * Math.cos(ang - 0.45), y2 - 13 * Math.sin(ang - 0.45)); cx.lineTo(x2 - 13 * Math.cos(ang + 0.45), y2 - 13 * Math.sin(ang + 0.45)); cx.fill(); }
   const placed = []; cx.font = '600 16px sans-serif';
   for (const p of list.slice().reverse()) { // nearest first; a tag that would cover another one slides up
-    const fs = p._fs, role = p.role || p.revealed, name = (p.alive === false && !T.talk ? '✝ ' : '') + dnText(p.name) + (p.you ? ' (you)' : '');
+    const fs = p._fs, role = p.role || p.revealed, name = (p.alive === false && !T.talk ? '✝ ' : '') + hd(p.name) + (p.you ? ' (you)' : '');
     cx.font = `600 ${fs}px sans-serif`; const w = cx.measureText(name).width + 8, hgt = fs * (role ? 2.05 : 1.15);
     let y = p._ay; for (let k = 0; k < 8 && placed.some(q => Math.abs(q.x - p._ax) < (q.w + w) / 2 && y > q.y - q.h && y - hgt < q.y); k++) y -= fs * 0.6;
     placed.push({ x: p._ax, y, w, h: hgt }); p._ty = y; p._tn = name; p._tw = w;
@@ -825,7 +794,11 @@ function overlay3d(){
 }
 function townFrame(){
   requestAnimationFrame(townFrame);
-  if (view !== 'game' || document.body.classList.contains('logview')) return;
+  if (view === 'lobby') { // the cast you ticked stands in a ring; the camera turns in the middle
+    const ids = seatBoxes().filter(c => c.checked).map(c => c.dataset.name); if (playing()) ids.push($('myName').value.trim() || 'milkshake');
+    if (ids.join('|') !== T.players.map(p => p.name).join('|')) { T.players = ids.map(n => ({ name: n, alive: true, you: false })); T.speaker = T.target = null; }
+    T.over = null; T.votes = {}; T.text = ''; T.talk = false;
+  } else if (view !== 'game' || document.body.classList.contains('logview')) return;
   const wr = $('townWrap').getBoundingClientRect(); if (wr.width < 10 || wr.height < 10) return;
   const dpr = window.devicePixelRatio || 1, nw = Math.round(wr.width * dpr), nh = Math.round(wr.height * dpr);
   if (cv.width !== nw || cv.height !== nh) { cv.width = nw; cv.height = nh; }
@@ -837,18 +810,19 @@ function townFrame(){
   }
   if (window.Town3D && t3state !== null) Town3D.show(is3d);
   if (is3d) overlay3d();
-  else ({ day: () => sceneTown(false), night: () => sceneTown(true), mafia: sceneMafia, doctor: sceneDoctor, sheriff: sceneSheriff, vigilante: sceneVigilante }[T.scene] || (() => sceneTown(false)))();
+  else { R(0, 0, W, H, '#0b0d10'); outlined('The 3D town could not start (three.min.js / town3d.js missing, or no WebGL).', W / 2, H / 2, Math.max(14, H * 0.035), '#ff7b72', 600); }
   if (T.over) { const win = T.over === 'MAFIA'; outlined(win ? 'MAFIA WINS' : T.over + ' WINS', W / 2, H * 0.12, Math.max(24, H * 0.08), win ? '#ff6b61' : T.over === 'JESTER' ? '#ffb454' : '#7ee787', 800); }
   subtitle();
   if (T.fade > 0) { R(0, 0, W, H, `rgba(0,0,0,${T.fade})`); T.fade = Math.max(0, T.fade - 0.06); }
 }
+orbInit();
 requestAnimationFrame(townFrame);
 
 // ---- sprite thumbnails on the setup screen ----
 function decorateLobby(){
   const set = (img, name, you) => { const f = spriteFile({ name, you }); if (f && T.list) { img.src = '/sprites/' + encodeURIComponent(f); img.style.visibility = 'visible'; } else img.style.visibility = 'hidden'; };
   for (const row of document.querySelectorAll('#cast .seat')) { let im = row.querySelector('img.thumb'); if (!im) { im = document.createElement('img'); im.className = 'thumb'; row.insertBefore(im, row.firstChild.nextSibling ? row.children[1] : null); } set(im, row.querySelector('input').dataset.name, false); }
-  const my = $('myThumb'); if (my) set(my, $('myName').value.trim() || 'Milkshake', true);
+  const my = $('myThumb'); if (my) set(my, $('myName').value.trim() || 'milkshake', true);
 }
 // view switch
 function applyView(){ const logv = store.get('mafia-view') === 'log'; document.body.classList.toggle('logview', logv); $('viewBtn').textContent = logv ? 'Town view' : 'Log view'; }
@@ -864,7 +838,10 @@ applyView();
 const VX = { cur: null, on: false, q: [], busy: false, voices: [], all: [], map: {}, waiters: [], mute: false };
 let VCFG = store.get('mafia-voicecfg') || {}; // your own picks: { seat: { voice, pitch, rate } }; a seat with nothing here keeps its automatic voice
 function vxLoad(){ if (!window.speechSynthesis) return; const all = speechSynthesis.getVoices(); const en = all.filter(v => /^en/i.test(v.lang)); VX.voices = (en.length ? en : all).slice().sort((a, b) => a.name.localeCompare(b.name)); VX.all = all.slice().sort((a, b) => a.name.localeCompare(b.name)); VX.map = {}; }
+// a line may name a seat by ID, display name, real name or an OLD capitalised name (replays of older games): they all pick the same voice entry
+function vxId(n){ const q = normKey(n), all = info?.allNames || Object.keys(DISP); return all.find(k => normKey(k) === q) || all.find(k => normKey(DISP[k] || '') === q || normKey(ACT[k] || '') === q) || n; }
 function vxPick(name){
+  name = vxId(name);
   if (VX.map[name]) return VX.map[name];
   let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   // fixed seat -> voice: seats sorted alphabetically (plus the typed-in name), so a seat always gets the same voice as long as the same voices are installed
@@ -872,13 +849,13 @@ function vxPick(name){
   const i = Math.max(0, seats.indexOf(name));
   const v = VX.voices.length ? VX.voices[i % VX.voices.length] : null;
   const lap = VX.voices.length ? Math.floor(i / VX.voices.length) : 0; // more seats than voices: the repeat gets a different pitch/rate so it still sounds like a different person
-  const auto = { v, pitch: Math.min(2, 0.75 + ((h >>> 3) % 9) * 0.06 + lap * 0.25), rate: 0.95 + ((h >>> 7) % 5) * 0.04 }, c = VCFG[name] || {};
+  const auto = { v, pitch: Math.min(2, 0.75 + ((h >>> 3) % 9) * 0.06 + lap * 0.25), rate: 0.95 + ((h >>> 7) % 5) * 0.04 }, c = VCFG[name] || VCFG[Object.keys(VCFG).find(k => normKey(k) === normKey(name))] || {};
   VX.auto = VX.auto || {}; VX.auto[name] = auto;
   return VX.map[name] = { v: (c.voice && VX.all.find(x => x.name === c.voice)) || auto.v, pitch: typeof c.pitch === 'number' ? c.pitch : auto.pitch, rate: typeof c.rate === 'number' ? c.rate : auto.rate };
 }
 function say(name, text, mafia){
   if (!VX.on || VX.mute || !window.speechSynthesis) return; // VX.mute: history after a refresh and "show all" in a replay are never read aloud
-  VX.q.push({ name, text: text.replace(/[*_`#]/g, ''), mafia }); vxNext();
+  VX.q.push({ name, text: spoken(text.replace(/[*_`#]/g, '')), mafia }); vxNext();
 }
 function vxIdle(){ // resolves once everything queued has been spoken (straight away when Voices are off)
   if (!VX.on || (!VX.busy && !VX.q.length)) return Promise.resolve();
@@ -895,8 +872,8 @@ function vxNext(){
 }
 function vxSet(on){ VX.on = on; store.set('mafia-voices', on ? '1' : '0'); $('voiceBtn').textContent = 'Voices: ' + (on ? 'on' : 'off'); if (!on && window.speechSynthesis) { VX.q = []; VX.busy = false; speechSynthesis.cancel(); } if (!on) vxDrain(); vxTell(); }
 // ---- voice settings panel: your own voice / pitch / speed for every seat and for you ("auto" = the default voice) ----
-const vcName = () => me || ($('myName') && $('myName').value.trim()) || 'Milkshake';
-const vcSeats = () => { const mine = vcName(); return [mine, ...[...new Set(info?.allNames || [])].filter(n => n !== mine).sort((a, b) => (DISP[a] || a).localeCompare(DISP[b] || b))]; };
+const vcName = () => me || ($('myName') && $('myName').value.trim()) || 'milkshake';
+const vcSeats = () => { const mine = vcName(); return [mine, ...[...new Set(info?.allNames || [])].filter(n => n !== mine).sort((a, b) => (ACT[a] || a).localeCompare(ACT[b] || b))]; };
 let MIC = store.get('mafia-mic') || { lang: '', auto: false }, vcTimer = null;
 function vcPush(){ clearTimeout(vcTimer); vcTimer = setTimeout(() => { if (location.protocol !== 'file:') fetch('/voicecfg', { method: 'POST', body: JSON.stringify({ voices: VCFG, mic: MIC }) }).catch(() => {}); }, 250); }
 function vcSave(){ store.set('mafia-voicecfg', VCFG); store.set('mafia-mic', MIC); VX.map = {}; vcPush(); }
@@ -913,13 +890,18 @@ function vcSpeak(name, text, then){
   if (o.v) u.voice = o.v; u.pitch = o.pitch; u.rate = o.rate; let done = false; const fin = () => { if (done) return; done = true; then && then(); }; u.onend = u.onerror = fin; setTimeout(fin, 9000);
   speechSynthesis.speak(u);
 }
-const vcLine = n => `Hello, I am ${DISP[n] || n}. Trust me, I am just a villager.`;
+const spoken = t => { // voices read the ACTUAL names ("ChatGPT Luna", "Nemo"), never an ID or a version number
+  const ks = Object.keys(ACT).filter(k => ACT[k]).sort((a, b) => b.length - a.length); if (!ks.length) return t;
+  const re = new RegExp('(?<![\\w-])(' + ks.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w-])', 'g');
+  return String(t).replace(re, k => ACT[k]);
+};
+const vcLine = n => `Hello, I am ${ACT[n] || DISP[n] || n}. Trust me, I am just a villager.`;
 function vcRender(){
   const rows = $('vcRows'); rows.innerHTML = ''; const en = $('vcEn').checked, list = en ? VX.voices : VX.all, mine = vcName();
   $('vcNote').textContent = (window.speechSynthesis ? `${VX.all.length} voices are installed in this browser. ` : 'This browser has no speech voices. ') + 'Your own lines are spoken too, in the voice on the first row. More voices: install them in your operating system (Windows: Settings > Time & language > Speech) and reload the page.';
   for (const n of vcSeats()) {
     const c = VCFG[n] || {}, auto = (vxPick(n), VX.auto && VX.auto[n]) || { pitch: 1, rate: 1 }, row = document.createElement('div'); row.className = 'rowf'; row.style.cssText = 'padding:5px 0;border-bottom:1px solid var(--line);gap:8px;flex-wrap:nowrap';
-    const nm = document.createElement('span'); nm.style.cssText = 'width:140px;flex:none;font-weight:600;color:' + colorOf(n); nm.textContent = (DISP[n] || n) + (n === mine ? ' (you)' : '');
+    const nm = document.createElement('span'); nm.style.cssText = 'width:140px;flex:none;font-weight:600;color:' + colorOf(n); nm.textContent = (ACT[n] || n) + (n === mine ? ' (you)' : '');
     const sel = document.createElement('select'); sel.style.cssText = 'width:230px;flex:none;'; const o0 = document.createElement('option'); o0.value = ''; const av = VX.auto && VX.auto[n] && VX.auto[n].v; o0.textContent = 'auto: ' + (av ? av.name.replace(/^Microsoft /, '') + ' · ' + av.lang : 'browser default'); sel.append(o0);
     let have = false; for (const v of list) { const o = document.createElement('option'); o.value = v.name; o.textContent = v.name.replace(/^Microsoft /, '') + ' · ' + v.lang; sel.append(o); if (v.name === c.voice) have = true; }
     if (c.voice && !have) { const o = document.createElement('option'); o.value = c.voice; o.textContent = c.voice + (VX.all.find(x => x.name === c.voice) ? '' : ' (not installed, using auto)'); sel.append(o); } sel.value = c.voice || '';

@@ -9,7 +9,7 @@ Runs on [OpenRouter](https://openrouter.ai), any other OpenAI-compatible server 
 - **Mixed-model table.** 7 to 15 players, each seat can be a different model (Claude, GPT, Gemini, DeepSeek, Kimi, GLM, Qwen, Grok, MiniMax and more).
 - **Roles.** Mafia, Doctor, Sheriff, optional Vigilante, and an optional neutral **Jester** who wins alone if the town votes them out.
 - **3D town.** Day and night cycle, private night rooms (Mafia bunker, clinic, Sheriff's office, Vigilante's rooftop), headstones, confetti. Falls back to a flat 2D view on slow machines.
-- **Play too.** Take a seat as "Milkshake" (or any name). The AIs are never told a human is playing, and your text is tidied so you don't stand out. Optional Minecraft skin for your own figure.
+- **Play too.** Take a seat as "milkshake" (or any name). The AIs are never told a human is playing, and your text is tidied so you don't stand out. Optional Minecraft skin for your own figure.
 - **Raffle conversation.** After every message everyone drafts a reply with an urgency from 1 to 10, and a weighted draw picks who speaks. Next drafts are written while the winner is being spoken.
 - **Long-term memory.** After each game every seat rewrites its own list of lessons and notes on other players' tactics.
 - **Body styles.** A **Bodies** button switches every player between three styles: **Default** (the AI body), **Minecraft** (only players with a skin in `skins/`, named after the player, get one; everyone else keeps the AI body; `skins/README.txt` explains) and **Gizmo** (a jointed robot in the player's colour with their logo on round badges). `/robots` previews Gizmo and the other robot designs in `robots3d.js`.
@@ -50,7 +50,7 @@ Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your envi
 ```json
 {
   "openrouter": {
-    "standard": { "Grok": "~x-ai/grok-latest", "...": "..." }
+    "standard": { "grok": "~x-ai/grok-latest", "...": "..." }
   },
   "prices": { "deepseek/deepseek-flash-v4.1": [0.15, 0.6] }
 }
@@ -59,7 +59,7 @@ Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your envi
 - `prices` is USD per 1M tokens, `[input, output]`, used only for the cost estimate.
 - The `models.json` in this repo has a working OpenRouter roster (public model slugs only, no keys). Edit it to change which model plays which seat. `models.example.json` shows the full shape.
 - The OpenRouter roster uses OpenRouter's `~provider/family-latest` aliases where they exist (for example `~anthropic/claude-sonnet-latest`), so seats move to the newest model in each family without editing anything. It has one tier, `standard`; `--tier full` falls back to it. OpenRouter reports the real cost of every call, so it needs no `prices`.
-- A provider block can also hold `"display"` (seat name → name shown in the browser, e.g. `"Gemini-Flash": "Gemini 4 Hydrogen"`) and `"fallback"` (the model a failing seat moves to; `--fallback` still wins).
+- A provider block can also hold `"display"` (seat ID → name shown in the browser, e.g. `"gemini-hydrogen": "Gemini 4 Hydrogen"`) and `"fallback"` (the model a failing seat moves to; `--fallback` still wins).
 - Run `node mafia.mjs --openrouter --check` to test every slug before a game.
 - If a model fails twice in a row, its seats fall back to `openai/gpt-oss-120b` (change with `--fallback slug`, or `--fallback none`).
 
@@ -67,8 +67,8 @@ Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your envi
 
 ```
 --players 9                 number of random AI players
---names Grok,Kimi,Qwen      exactly these seats play
---human --name Milkshake    take a seat in terminal mode
+--names grok,kimi,qwen      exactly these seats play
+--human --name milkshake    take a seat in terminal mode
 --role Sheriff              your role when you play
 --mafia 3                   number of Mafia
 --no-vigilante  --no-jester turn optional roles off
@@ -113,7 +113,10 @@ games/           saved replays (git-ignored)
 memory/          AI lessons between games (git-ignored)
 ```
 
-Custom sprites: drop an image named after the player (`Grok.png`, `Gemini-Lite.png`, `human.png`) in `sprites/`. A missing file becomes a coloured block with initials.
+Custom sprites: drop an image named after the seat ID (`grok.png`, `mistral-nemo.png`, `human.png`) in `sprites/`. A missing file becomes a coloured block with initials.
+
+## Seat names
+Every seat has three names: the **ID** (lowercase seat name: `gpt-luna`; used for `sprites/`, `memory/`, `models.json` and what the AIs see at the table), the **display name** (shown on screen: `ChatGPT-6 Luna`) and the **actual name** (what the model is really called, without the version: `ChatGPT Luna`). The table is in the `SEATS` list near the top of `mafia.mjs`. The AIs get a NAME KEY with all three, and anything you type is mapped back to the ID.
 
 ## Credits and licence
 

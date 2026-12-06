@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // AI Mafia. Node 18+, zero dependencies. Models: local Ollama, or cloud with --openrouter (or any OpenAI-compatible server with --api-url).
-// Usage: node mafia.mjs [--players 7 | --names Grok,Kimi,...] [--mafia 2] [--human] [--name Milkshake] [--no-vigilante] [--no-jester]
+// Usage: node mafia.mjs [--players 7 | --names grok,kimi,...] [--mafia 2] [--human] [--name milkshake] [--no-vigilante] [--no-jester]
 //                       [--models a,b,c] [--urgency balanced|full|light] [--discussion 1.75] [--memory | --no-memory]
 //                       [--hide-night] [--no-disguise] [--verbose] [--quiet] [--timeout 68] [--check] [--mock]
 //        Browser UI:    --web [--port 3000] [--no-setup] [--spectate] [--no-open]
@@ -46,7 +46,7 @@ if (PROVIDER) {
       if (args.tier && !pc[args.tier]) console.log(`models.json has no "${args.tier}" tier for ${PROVIDER}; using "standard".`);
       MODEL_MAP = pc[args.tier] || pc.standard || pc.discount || {};
     } else MODEL_MAP = Object.fromEntries(Object.entries(pc).filter(([k]) => tierOf(k)));
-    PROVIDER_DISPLAY = pc.display || {}; // optional per-provider display names, e.g. { "Gemini-Flash": "Gemini 4 Hydrogen" }
+    PROVIDER_DISPLAY = pc.display || {}; // optional per-provider display names, e.g. { "gemini-hydrogen": "Gemini 4 Hydrogen" }
     if (typeof pc.fallback === 'string' && args.fallback === undefined) args.fallback = pc.fallback; // optional per-provider fallback model
   } catch {}
   if (!API_KEY && !args.mock) { // no key anywhere: ask for it right now
@@ -77,18 +77,46 @@ const DEFAULT_MODELS = PROVIDER === 'openrouter' ? 'anthropic/claude-haiku-5.5,g
 const parseModels = t => String(t || '').split(',').map(s => s.trim()).filter(Boolean);
 let MODELS = parseModels(typeof args.models === 'string' ? args.models : DEFAULT_MODELS);
 let MODEL_OVERRIDE = {}; // per-player model chosen on the setup screen
-// Names are the real model names (the sprite file names in the sprites folder), so the table never lies about who is who.
-const NAMES = ['ChatGPT-Luna', 'ChatGPT-Terra', 'Claude-Sonnet', 'Claudia-Haiku', 'DeepSeek', 'GLM', 'Gemini-Flash', 'Gemini-Lite', 'Gemma', 'Grok', 'Kimi', 'Mistral', 'Muse', 'Qwen'];
-// In-game name (= sprite file name) -> full name shown in the browser
-const DISPLAY = { 'ChatGPT-Luna': 'ChatGPT-6 Luna', 'ChatGPT-Terra': 'ChatGPT-6.1 Terra', 'Claude-Sonnet': 'Claude Sonnet 5.5', 'Claudia-Haiku': 'Claudia Haiku 5.5', DeepSeek: 'DeepSeek 4.1', GLM: 'GLM-5.3',
-  'Gemini-Flash': 'Gemini 3.8 Flash', 'Gemini-Lite': 'Gemini 3.5 Lite', Gemma: 'Gemma 4', Grok: 'Grok 4.7', Kimi: 'Kimi K3.1', Mistral: 'Mistral 4', Muse: 'Muse 1.3', Qwen: 'Qwen 3.8' };
+// Every seat has THREE names:
+//   ID      = the seat name. Lowercase. It is the key for sprites/<id>.png, memory/<id>.json, models.json and the setup screen, and it is the name the AIs see at the table.
+//   DISPLAY = what is shown on screen (the model plus its version number).
+//   ACTUAL  = what the model is really called (no version number). The AIs are told this in the NAME KEY and may write it instead of the ID.
+//   alias   = extra short names that still count as this seat when lessons are checked for "name tied to a role".
+const SEATS = {
+  'gpt-luna':        { display: 'ChatGPT-6 Luna',    actual: 'ChatGPT Luna',    alias: ['Luna', 'ChatGPT-Luna'] },
+  'gpt-terra':       { display: 'ChatGPT-6.1 Terra', actual: 'ChatGPT Terra',   alias: ['Terra', 'ChatGPT-Terra'] },
+  'claude-sonnet':   { display: 'Claude Sonnet 5.5', actual: 'Claude Sonnet',   alias: ['Sonnet'] },
+  'claudia-haiku':   { display: 'Claudia Haiku 5.5', actual: 'Claudia Haiku',   alias: ['Haiku'] },
+  'deepseek':        { display: 'DeepSeek 4.1',      actual: 'DeepSeek',        alias: [] },
+  'glm':             { display: 'GLM 5.3',           actual: 'GLM',             alias: [] },
+  'gemini-hydrogen': { display: 'Gemini 4 Hydrogen', actual: 'Gemini Hydrogen', alias: ['Hydrogen'] },
+  'gemma':           { display: 'Gemma 4',           actual: 'Gemma',           alias: [] },
+  'grok':            { display: 'Grok 4.7',          actual: 'Grok',            alias: [] },
+  'kimi':            { display: 'Kimi K3.1',         actual: 'Kimi',            alias: [] },
+  'mistral-small':   { display: 'Mistral 4',         actual: 'Mistral',         alias: [] },
+  'mistral-nemo':    { display: 'Mistral Nemo',      actual: 'Nemo',            alias: [] },
+  'qwen':            { display: 'Qwen 3.8',          actual: 'Qwen',            alias: [] },
+  'muse':            { display: 'Muse 1.3',          actual: 'Muse',            alias: [] },
+};
+const NAMES = Object.keys(SEATS);
+const DISPLAY = Object.fromEntries(Object.entries(SEATS).map(([k, v]) => [k, v.display]));
+const ACTUAL = Object.fromEntries(Object.entries(SEATS).map(([k, v]) => [k, v.actual]));
+// The human seat (not a rotation seat): "Milkshake 6.8" = version 6, patch 8 of the "AI" the host built for this game.
+DISPLAY.milkshake = 'Milkshake 6.8'; ACTUAL.milkshake = 'Milkshake';
 for (const [k, v] of Object.entries(PROVIDER_DISPLAY)) if (typeof v === 'string' && v.trim()) DISPLAY[k] = v.trim(); // models.json "display" for this provider wins
 const NAME_OK = n => /^[A-Za-z][A-Za-z0-9-]{1,19}$/.test(n);
-// The AIs only know the seat names ("Gemini-Flash"); you may type the display name ("Gemini 4 Hydrogen"). This turns display names back into seat names for what the AIs READ and for your vote picks. What is shown on screen stays exactly as typed.
-const fromDisplay = t => {
-  const pairs = Object.entries(DISPLAY).filter(([k, v]) => v && v !== k).sort((a, b) => b[1].length - a[1].length);
+// The game works with IDs internally; the AIs only ever see and write ACTUAL names (toActual going in, fromDisplay coming out). You may type the display name ("Gemini 4 Hydrogen") or the real name ("Gemini Hydrogen"). This turns both back into the ID for what the AIs READ and for your vote picks. What is shown on screen stays exactly as typed.
+const toActual = t => { // ID -> real name, for everything a model READS
   let o = String(t);
-  for (const [k, v] of pairs) o = o.replace(new RegExp('(?<![\\w-])' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), k);
+  for (const k of Object.keys(ACTUAL).sort((a, b) => b.length - a.length)) { const v = ACTUAL[k]; if (v && v !== k) o = o.replace(new RegExp('(?<![\\w-])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'), v); }
+  return o;
+};
+const fromDisplay = t => {
+  const map = new Map();
+  for (const tbl of [DISPLAY, ACTUAL]) for (const [k, v] of Object.entries(tbl)) if (v && v !== k && !map.has(v)) map.set(v, k);
+  const pairs = [...map.entries()].sort((a, b) => b[0].length - a[0].length); // longest first, so "Mistral Nemo" is handled before "Mistral"
+  let o = String(t);
+  for (const [v, k] of pairs) o = o.replace(new RegExp('(?<![\\w-])' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), k);
   return o;
 };
 
@@ -112,18 +140,20 @@ const fit = (t, n) => { t = clip(t, 600); if (t.length <= n) return t; const cut
 const pool = async (list, n, fn) => { let i = 0; await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) await fn(list[i++]); })); };
 const MEM_BAD = /\b(made by anthropic|as an ai language model|language model)\b/i;
 const ROLEW = /\b(mafia|sheriff|doctor|vigilante|jester|villager|town)\b/i;
-const nameRole = t => ROLEW.test(t) && NAMES.some(n => new RegExp('\\b' + n.replace(/^(ChatGPT|Claude|Claudia)-/, '$&?') + '\\b', 'i').test(t) || new RegExp('\\b' + n.split('-').pop() + '\\b', 'i').test(t)); // "Muse is Mafia again": roles are reshuffled every game, so a name tied to a role teaches nothing
+const nameTerms = n => [n, SEATS[n]?.actual, ...(SEATS[n]?.alias || [])].filter(Boolean);
+const nameRole = t => ROLEW.test(t) && NAMES.some(n => nameTerms(n).some(w => new RegExp('(?<![\\w-])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'i').test(t))); // "muse is Mafia again": roles are reshuffled every game, so a name tied to a role teaches nothing
 const trivial = t => t.trim().split(/\s+/).length < 6 || /^(the |we |i )?(mafia|villagers?|town|village|jester|sheriff|doctor|vigilante|team)?\s*(won|wins|lost|loses|win|lose)\b/i.test(t.trim()) && !/\b(because|after|when|since|by|due to|so)\b/i.test(t); // outcome-only lessons ("Mafia won") carry no tactic
 function loadLT(name) {
   try {
     const d = JSON.parse(fs.readFileSync(memFile(name), 'utf8')); let nid = +d.nextId || 1;
-    const items = (Array.isArray(d.items) ? d.items : (Array.isArray(d.lessons) ? d.lessons.map(t => ({ text: t })) : [])).map(it => ({ id: it.id || ('m' + nid++), text: clip(it.text, 300), pin: !!it.pin, src: it.src === 'chat' ? 'chat' : 'game', g: +it.g || 0 })).filter(it => it.text && sane(it.text) && whole(it.text)); // garbled / cut-off lessons from older games are dropped here
+    const items = (Array.isArray(d.items) ? d.items : (Array.isArray(d.lessons) ? d.lessons.map(t => ({ text: t })) : [])).map(it => ({ id: it.id || ('m' + nid++), text: clip(it.text, 300), pin: !!it.pin, src: it.src === 'chat' ? 'chat' : 'game', g: +it.g || 0, role: it.role || '', team: it.team || '' })).filter(it => it.text && sane(it.text) && whole(it.text)); // garbled / cut-off lessons from older games are dropped here
     return { name, games: +d.games || 0, nextId: nid, items, others: d.others && typeof d.others === 'object' ? d.others : {} };
   } catch { return null; }
 }
 const emptyLT = name => ({ name, games: 0, nextId: 1, items: [], others: {} });
 function saveLT(m) { try { fs.mkdirSync(memDir, { recursive: true }); fs.writeFileSync(memFile(m.name), JSON.stringify(m, null, 2)); } catch {} }
-function listLT() { try { return fs.readdirSync(memDir).filter(f => f.endsWith('.json')).map(f => f.replace(/\.json$/, '')); } catch { return []; } }
+const LEGACY_MEM = new Set(['chatgpt-luna', 'chatgpt-terra', 'gemini-flash', 'gemini-lite', 'mistral', 'z2']); // old file names kept on disk, no longer seats
+function listLT() { try { return fs.readdirSync(memDir).filter(f => f.endsWith('.json')).map(f => f.replace(/\.json$/, '')).map(n => NAMES.find(x => x === n.toLowerCase()) || n).filter(n => !LEGACY_MEM.has(n.toLowerCase())); } catch { return []; } }
 // The AI answers with edits to its numbered list (add / drop / merge), not a rewrite, so old lessons survive unless it deliberately drops them.
 // The example lesson in the prompt used to always be a Mafia one, and small models copied it ("As Mafia I..." from a Villager or a Sheriff). Now the example matches the role the AI really had.
 const LESSON_EG = {
@@ -132,16 +162,26 @@ const LESSON_EG = {
   Sheriff: 'I waited too long to claim and nobody believed my check, which was frustrating. Next time I will claim the moment I have a result.',
   Doctor: 'I protected myself on the first night and the save went to waste, which felt silly afterwards. Next time I will guard whoever the town trusts most.',
   Vigilante: 'I held my shot all game and died with it unused, which stung. Next time I will fire once two independent things point at the same person.',
+  Lover: 'I protected my bonded partner too loudly and the town noticed how closely we defended each other. Next time I will keep our bond quiet and only speak up when it really matters.',
   'Serial Killer': 'I killed the loudest town voice and the Mafia got blamed, which felt almost too easy. Next time I will stay quiet in the daytime vote and let others lead.',
   Jester: 'I acted so suspicious that the town got careful around me, and I could feel the win slipping away. Next time I will make one shaky claim that sounds believable.'
 };
-async function curate(m, context, src, callFn, validNames, role) {
+// A lesson must fit the role the seat REALLY had this game. Small models copy "As Mafia ..." into a Villager's or Sheriff's diary; the prompt asks them not to, this check enforces it.
+const ROLE_START = /(?:^|[.!?]["')]?\s+)As (?:the |a |an )?(Mafia|Sheriff|Doctor|Vigilante|Jester|Serial Killer|Lover|Villager|Town)\b/gi;
+const MAFIA_ONLY = /\b(?:my|our) (?:mafia )?(?:partner|teammate)s?\b|\b(?:the |our |my )?mafia (?:night )?chat\b/i;
+const roleOk = (t, roles, teams) => { // roles / teams = lowercase Sets of what the lesson may talk about; null = unknown (older lessons)
+  if (!roles) return true;
+  for (const x of String(t).matchAll(ROLE_START)) { const r = x[1].toLowerCase(); if (r === 'town' ? !teams.has('town') : !roles.has(r)) return false; }
+  return teams.has('mafia') || !MAFIA_ONLY.test(t);
+};
+async function curate(m, context, src, callFn, validNames, role, team) {
+  const mine = role ? { roles: new Set([role.toLowerCase()]), teams: new Set([String(team || '').toLowerCase()]) } : null;
   const list = m.items.length ? m.items.map(it => `[${it.id}] ${it.text}${it.pin ? '  (PINNED: cannot be dropped or merged)' : ''}`).join('\n') : '(empty)';
   const user = `${context}\n\nYOUR LONG-TERM MEMORY (${m.items.length}/${MEM_LIMIT} lessons):\n${list}\nAbout other players: ${JSON.stringify(m.others)}\n\nEdit your memory. Record what WORKED or FAILED (lies, role claims, voting patterns, how you were caught or fooled) and anything about how you want to play. Tactics, not alignment: roles change every game, so NEVER tie a role to a player's name (not \"Muse is Mafia\" or \"Kimi lied as Sheriff last time\"); write what you or anyone could do in a situation instead. Never record only who won; say what caused it. Everyone else is learning too, so note burned tricks. The limit is exactly ${MEM_LIMIT} lessons: if adding would go over, you must drop or merge others. Write each lesson as a short DIARY ENTRY in first person, past tense: what happened to you, how it felt (nervous, smug, annoyed, relieved), and what you will do next time. 1 to 3 complete sentences, never dots or ellipses, and do not name other players in it (the notes about other players go in \"others\"). ${role ? `Your role this game was ${role}: only write lessons about what really happened to you in this game, and only start with "As ${role}" for things you did as ${role}. ` : ''}Example of a good diary entry (for style only, do not copy its content): "${LESSON_EG[role] || LESSON_EG.Villager}" Reply ONLY JSON: {"add":["diary entry, max 45 words"],"drop":["id"],"merge":[{"ids":["id","id"],"text":"combined diary entry"}],"others":{"PlayerName":"max 20 words on how they play (talk, votes, claims), NOT which role they held this game"}}  (use empty lists when nothing changes)`;
-  const usable = j => j && typeof j === 'object' && ((Array.isArray(j.add) ? j.add : []).some(t => { const f = fit(t, 300); return sane(f) && whole(f); }) || (Array.isArray(j.merge) && j.merge.length) || (Array.isArray(j.drop) && j.drop.length) || Object.values(j.others && typeof j.others === 'object' ? j.others : {}).some(t => sane(t)));
+  const usable = j => j && typeof j === 'object' && ((Array.isArray(j.add) ? j.add : []).some(t => { const f = fit(t, 300); return sane(f) && whole(f) && (!mine || roleOk(f, mine.roles, mine.teams)); }) || (Array.isArray(j.merge) && j.merge.length) || (Array.isArray(j.drop) && j.drop.length) || Object.values(j.others && typeof j.others === 'object' ? j.others : {}).some(t => sane(t)));
   let j = pj(await callFn(user));
   const hadJunk = j && typeof j === 'object' && ((Array.isArray(j.add) && j.add.length) || (j.others && Object.keys(j.others).length));
-  if ((!j || (hadJunk && !usable(j)))) j = pj(await callFn(user + '\n\nYour previous answer was unreadable (dots or empty text). Answer again in plain complete sentences, no ellipses. If you truly have nothing to add, use empty lists.')) || j; // one retry
+  if ((!j || (hadJunk && !usable(j)))) j = pj(await callFn(user + '\n\nYour previous answer was unreadable (dots or empty text). Answer again in plain complete sentences, no ellipses.' + (role ? ` Only write about what you did as ${role} this game (not as any other role). ` : ' ') + 'If you truly have nothing to add, use empty lists.')) || j; // one retry
   if (!j || typeof j !== 'object') return false;
   const pinned = new Set(m.items.filter(it => it.pin).map(it => it.id)), nid0 = m.nextId;
   const drop = new Set((Array.isArray(j.drop) ? j.drop : []).map(String).filter(id => !pinned.has(id)));
@@ -150,9 +190,16 @@ async function curate(m, context, src, callFn, validNames, role) {
   for (const mg of Array.isArray(j.merge) ? j.merge : []) {
     const ids = (Array.isArray(mg?.ids) ? mg.ids : []).map(String).filter(id => !pinned.has(id) && m.items.some(it => it.id === id)); const t = fit(mg?.text, 300);
     if (ids.length < 2 || !t || !sane(t) || !whole(t)) continue;
-    m.items = m.items.filter(it => !ids.includes(it.id)); m.items.push({ id: 'm' + m.nextId++, text: t, pin: false, src, g: m.games });
+    const srcItems = m.items.filter(it => ids.includes(it.id)), known = mine && srcItems.every(it => it.role);
+    const mr = known ? new Set([...mine.roles, ...srcItems.map(it => it.role.toLowerCase())]) : null, mt = known ? new Set([...mine.teams, ...srcItems.map(it => it.team.toLowerCase())]) : null; // a merged lesson may talk about any role its sources came from
+    if (mine && known && !roleOk(t, mr, mt)) { console.log(C.dim(`  [Memory ${m.name}] dropped a merged lesson that does not fit its roles: ${t}`)); continue; }
+    m.items = m.items.filter(it => !ids.includes(it.id)); m.items.push({ id: 'm' + m.nextId++, text: t, pin: false, src, g: m.games, role: known ? [...mr].join('/') : '', team: known ? [...mt].join('/') : '' });
   }
-  for (const t0 of Array.isArray(j.add) ? j.add : []) { const t = fit(t0, 300); if (t && sane(t) && whole(t) && !MEM_BAD.test(t) && !nameRole(t) && !trivial(t) && !m.items.some(it => it.text.toLowerCase() === t.toLowerCase())) m.items.push({ id: 'm' + m.nextId++, text: t, pin: false, src, g: m.games }); }
+  for (const t0 of Array.isArray(j.add) ? j.add : []) {
+    const t = fit(t0, 300);
+    if (t && mine && sane(t) && whole(t) && !roleOk(t, mine.roles, mine.teams)) { console.log(C.dim(`  [Memory ${m.name}] dropped a lesson that does not fit the role ${role}: ${t}`)); continue; } // e.g. "As Mafia ..." written by a Villager
+    if (t && sane(t) && whole(t) && !MEM_BAD.test(t) && !nameRole(t) && !trivial(t) && !m.items.some(it => it.text.toLowerCase() === t.toLowerCase())) m.items.push({ id: 'm' + m.nextId++, text: t, pin: false, src, g: m.games, role: role ? role.toLowerCase() : '', team: role ? String(team || '').toLowerCase() : '' });
+  }
   if (m.nextId === nid0 && dropped.length) m.items = [...m.items, ...dropped].sort((a, b) => +a.id.slice(1) - +b.id.slice(1)); // a lesson only leaves when it is replaced or merged: a drop with nothing new written is ignored
   while (m.items.length > MEM_LIMIT) { const cand = m.items.filter(it => !it.pin).sort((a, b) => a.g - b.g || +a.id.slice(1) - +b.id.slice(1))[0]; if (!cand) break; m.items = m.items.filter(it => it !== cand); } // safety net: oldest unpinned goes
   for (const [n, t] of Object.entries(j.others && typeof j.others === 'object' ? j.others : {})) if (n !== m.name && (!validNames || validNames.includes(n)) && sane(t)) m.others[n] = clip(t, 150);
@@ -183,7 +230,7 @@ const THERAPY_MAX = 12;   // messages from you per session
 const therapySystem = (name, m) => `You are ${name}, one of the AI players in a recurring game of Mafia played between AIs (and one human). No game is running right now. The human who runs the game wants to chat with you privately, like therapy: about how you play, how past games went, what you would change, or anything at all. Be yourself. Speak naturally in 1-4 sentences, be honest about what you remember, and feel free to disagree or push back. There are no secrets to protect right now.${m && (m.items.length || Object.keys(m.others).length) ? `\nYOUR LONG-TERM MEMORY:\n${m.items.map(it => '- ' + it.text).join('\n') || '(no lessons yet)'}${Object.keys(m.others).length ? '\nWhat you remember about other players:\n' + Object.entries(m.others).map(([n, t]) => `- ${n}: ${t}`).join('\n') : ''}` : '\nYou have no long-term memories yet.'}`;
 let WEB = !!args.web && !args.check; // --web: also serve a browser UI (index.html) on http://localhost:3000
 let skipTalk = false, inTalk = false; // post game discussion: the skip button / typed "skip"
-let HUMAN = false, HUMAN_NAME = 'Milkshake'; // set for real once the settings are final (below)
+let HUMAN = false, HUMAN_NAME = 'milkshake'; // set for real once the settings are final (below)
 let rl = null, rlClosed = false, onRlClose = () => {};
 const rlGone = new Promise(r => { onRlClose = r; }); // resolves when keyboard input ends (window closed / piped input ran out)
 const queued = []; // lines you type while no question is open, each one its own message, in the order you typed them
@@ -214,8 +261,8 @@ function webEmit(ev, transient = false) {
 const memoryDefault = () => (args['no-memory'] ? false : args.memory === true || args.memory === 'on' ? true : args.memory === false || args.memory === 'off' ? false : !!(PROVIDER || MOCK));
 const flagNames = () => (typeof args.names === 'string' ? [...new Set(args.names.split(',').map(s => s.trim()).filter(NAME_OK))] : null);
 const hello = () => ({
-  t: 'hello', session: SESSION, phase: webPhase, provider: PROVIDER || (MOCK ? 'mock' : 'ollama (local)'), allNames: NAMES, display: DISPLAY, models: [...new Set([...MODELS, ...Object.values(MODEL_MAP)])],
-  defaults: { human: !args.spectate, name: typeof args.name === 'string' ? args.name : 'Milkshake', names: flagNames(), players: Math.min(15, Math.max(7, +args.players || 7)), mafia: +args.mafia || 0, vigilante: !args['no-vigilante'], jester: !args['no-jester'], serial: !!args.serial, lover: !!args.lover, vigStyle: args.vig === 'cautious' ? 'cautious' : 'bold', role: typeof args.role === 'string' ? args.role : 'random',
+  t: 'hello', session: SESSION, phase: webPhase, provider: PROVIDER || (MOCK ? 'mock' : 'ollama (local)'), allNames: NAMES, display: DISPLAY, actual: ACTUAL, models: [...new Set([...MODELS, ...Object.values(MODEL_MAP)])],
+  defaults: { human: !args.spectate, name: typeof args.name === 'string' ? args.name : 'milkshake', names: flagNames(), players: Math.min(15, Math.max(7, +args.players || 7)), mafia: +args.mafia || 0, vigilante: !args['no-vigilante'], jester: !args['no-jester'], serial: !!args.serial, lover: !!args.lover, vigStyle: args.vig === 'cautious' ? 'cautious' : 'bold', role: typeof args.role === 'string' ? args.role : 'random',
     urgency: typeof args.urgency === 'string' ? args.urgency : 'balanced', discussion: +args.discussion || 1.75, memory: memoryDefault(), learn: learnOn(), hideNight: !!args['hide-night'], disguise: !args['no-disguise'], postgame: !args['no-postgame'] },
 });
 // Checks the settings sent by the setup screen. Returns an error text, or '' when they are fine.
@@ -223,19 +270,19 @@ function checkCfg(c) {
   if (!c || typeof c !== 'object' || !Array.isArray(c.names)) return 'Bad settings.';
   const names = [...new Set(c.names.map(String))];
   if (names.some(n => !NAME_OK(n))) return 'Player names must be 2-12 letters or digits.';
-  const me = String(c.name || 'Milkshake').trim();
+  const me = String(c.name || 'milkshake').trim();
   if (c.human && !NAME_OK(me)) return 'Your name must be 2-12 letters or digits.';
   if (c.human && names.some(n => n.toLowerCase() === me.toLowerCase())) return `Your name "${me}" is already used by an AI player.`;
   const total = names.length + (c.human ? 1 : 0);
   if (total < 7 || total > 15) return `A game needs 7 to 15 players in total (you picked ${total}).`;
   if (![2, 3].includes(+c.mafia)) return 'Mafia count must be 2 or 3.';
-  if (c.human && c.role && !['random', 'Mafia', 'Doctor', 'Sheriff', 'Vigilante', 'Jester', 'Serial Killer', 'Villager'].includes(c.role)) return 'Unknown role.';
+  if (c.human && c.role && !['random', 'Mafia', 'Doctor', 'Sheriff', 'Vigilante', 'Jester', 'Serial Killer', 'Lover', 'Villager'].includes(c.role)) return 'Unknown role.';
   return '';
 }
 function applyCfg(c) { // setup-screen settings simply overwrite the matching flags
   args.names = [...new Set(c.names.map(String))].join(',');
-  args.spectate = !c.human; args.name = String(c.name || 'Milkshake').trim();
-  args.mafia = +c.mafia; args['no-vigilante'] = !c.vigilante && c.role !== 'Vigilante'; args['no-jester'] = !c.jester && c.role !== 'Jester'; args.serial = !!c.serial || c.role === 'Serial Killer'; args.lover = !!c.lover; args.vig = c.vigStyle === 'cautious' ? 'cautious' : 'bold'; args.role = c.human && c.role ? c.role : 'random';
+  args.spectate = !c.human; args.name = String(c.name || 'milkshake').trim();
+  args.mafia = +c.mafia; args['no-vigilante'] = !c.vigilante && c.role !== 'Vigilante'; args['no-jester'] = !c.jester && c.role !== 'Jester'; args.serial = !!c.serial || c.role === 'Serial Killer'; args.lover = !!c.lover || c.role === 'Lover'; args.vig = c.vigStyle === 'cautious' ? 'cautious' : 'bold'; args.role = c.human && c.role ? c.role : 'random';
   if (['light', 'balanced', 'full'].includes(c.urgency)) args.urgency = c.urgency;
   if (+c.discussion) args.discussion = +c.discussion;
   args.memory = !!c.memory; args['no-memory'] = !c.memory; if (c.learn != null) args['no-learn'] = !c.learn; args['hide-night'] = !!c.hideNight; args['no-disguise'] = !c.disguise; args['no-postgame'] = c.postgame === false;
@@ -388,7 +435,7 @@ if (WEB) {
       try { return void res.writeHead(200, { 'Content-Type': SPRITE_MIME[f.split('.').pop().toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(fs.readFileSync(new URL(f, spritesDir))); } catch { return void res.writeHead(404).end('not found'); }
     }
     if (req.method === 'GET' && (path === '/three.min.js' || path === '/town3d.js' || path === '/robots3d.js')) { // the 3D town view
-      try { return void res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': path === '/three.min.js' ? 'max-age=86400' : 'no-store' }).end(fs.readFileSync(new URL('.' + path, import.meta.url))); } catch { return void res.writeHead(404).end('not found'); }
+      try { const body = fs.readFileSync(new URL('.' + path, import.meta.url)); return void res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': path === '/three.min.js' ? 'max-age=86400' : 'no-store' }).end(body); } catch { return void res.writeHead(404).end('not found'); }
     }
     if (req.method === 'GET' && path === '/models/astro.json') { // the astronaut body used by every AI
       try { return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=86400' }).end(fs.readFileSync(new URL('./models/astro.json', import.meta.url))); } catch { return void res.writeHead(404).end('not found'); }
@@ -446,6 +493,7 @@ if (HUMAN) {
 // ---------- LLM ----------
 async function llm(model, system, user, { json = false, maxTokens = 100, temp = 0.8, mock, label, noFailover } = {}) {
   if (MOCK) return mock ? mock() : '...';
+  system = toActual(system); user = toActual(user); // models read real names only
   if (PROVIDER && !noFailover) model = liveModel(model);
   const body = {
     model, stream: false, think: false, keep_alive: '30m',
@@ -481,7 +529,7 @@ async function llm(model, system, user, { json = false, maxTokens = 100, temp = 
     const tps = s.evalMs ? ` · ${(s.oTok / (s.evalMs / 1000)).toFixed(0)} tok/s` : '';
     console.log(C.dim(`  ⏱ ${label || 'helper'} ${(ms / 1000).toFixed(1)}s [${model.split('/').pop()}]${s.load > 1000 ? ` (model load ${(s.load / 1000).toFixed(1)}s)` : ''} in ${s.pTok ?? '?'} / out ${s.oTok ?? '?'} tok${s.rTok ? ` (${s.rTok} of them hidden thinking)` : ''}${tps}${s.cost ? ` · $${s.cost.toFixed(5)}` : ''}`));
   }
-  return out;
+  return typeof out === 'string' ? fromDisplay(out) : out; // what a model wrote goes back to IDs
 }
 const VERBOSE = !!args.verbose; // --verbose: show helper calls + retry chatter; default screen shows only messages, votes and their timings
 const STATS = {}, TIMING = !(args['no-timing'] || args.quiet), GAME_T0 = Date.now();
@@ -498,7 +546,7 @@ const avgMs = m => (STATS[m] ? STATS[m].ms / STATS[m].calls : Infinity);
 // Model for the many tiny "how much do I want to speak" calls: --helper slug, else a cheap-looking model from the rotation, fastest first.
 // (A model picked for one seat only, e.g. an expensive one you are trying out, never takes the helper calls.)
 const HELPER = typeof args.helper === 'string' ? args.helper : null;
-const pricey = m => (/flash|lite|mini|nano|haiku|small|luna/i.test(m) ? 0 : 1) + (/fable|mythos|opus|ultra/i.test(m) ? 2 : 0);
+const pricey = m => (/flash|lite|mini|nano|haiku|small|nemo|luna/i.test(m) ? 0 : 1) + (/fable|mythos|opus|ultra/i.test(m) ? 2 : 0);
 const fastestModel = () => {
   if (HELPER) return HELPER;
   let c = inPlay().filter(m => (FAILS[m] || 0) < 2);
@@ -519,15 +567,17 @@ const rateGate = async () => { if (!MAX_RPM) return; const now = Date.now(), at 
 // OpenAI-compatible cloud call (OpenRouter or a custom server)
 async function llmRemote(model, system, user, { json, maxTokens, temp }, stats = {}) {
   const url = process.env.MAFIA_API_URL || PROVIDERS[PROVIDER].url;
+  const wire = model;
   const merged = [{ role: 'user', content: `${system}\n\n${user}` }];
-  const body = { model, temperature: temp, max_tokens: Math.max(maxTokens * 3, 150), messages: NO_SYSTEM.has(model) ? merged : [{ role: 'system', content: system }, { role: 'user', content: user }] };
+  const body = { model: wire, temperature: temp, max_tokens: Math.max(maxTokens * 3, 150), messages: NO_SYSTEM.has(model) ? merged : [{ role: 'system', content: system }, { role: 'user', content: user }] };
   if (json) body.response_format = { type: 'json_object' };
   if (PROVIDER === 'openrouter') { body.reasoning = { enabled: false }; body.usage = { include: true }; if (/^(throughput|price|latency)$/.test(args['provider-sort'])) body.provider = { sort: args['provider-sort'], allow_fallbacks: true }; } // --provider-sort throughput: OpenRouter picks the fastest of a model's hosts
   const efforts = ['minimal', 'low']; // reasoning_effort values to try, in order
   if (/^~?openai\//.test(model)) body.reasoning_effort = efforts.shift();
   const extras = THINK && PROVIDER !== 'openrouter' && !NOEXTRAS.has(model) ? thinkExtras(model) : {}; Object.assign(body, extras); // --think low
   const dropExtras = () => { let had = false; for (const k of Object.keys(extras)) if (k in body) { delete body[k]; had = true; } if (had) NOEXTRAS.add(model); return had; };
-  for (let attempt = 0; attempt < 5; attempt++) {
+  const MAXA = 5;
+  for (let attempt = 0; attempt < MAXA; attempt++) {
     await rateGate();
     try {
       const headers = { 'content-type': 'application/json', authorization: `Bearer ${API_KEY}` };
@@ -543,7 +593,7 @@ async function llmRemote(model, system, user, { json, maxTokens, temp }, stats =
         if (r.status === 400 && body.reasoning && /reasoning/i.test(t)) { delete body.reasoning; continue; }
         if (r.status === 429 || r.status >= 500) {
           const why = t.replace(/\s+/g, ' ').slice(0, 140);
-          if (r.status >= 500 && attempt >= 4) { const err = new Error(`${r.status} ${why}`); err.fatal = true; throw err; } // backend still down after 5 tries (~30s of waiting): give up, the seat may move to the fallback
+          if (r.status >= 500 && attempt >= MAXA - 1) { const err = new Error(`${r.status} ${why}`); err.fatal = true; throw err; } // backend still down after 5 tries (~30s of waiting): give up, the seat may move to the fallback
           const wait = r.status >= 500 ? 3000 * (attempt + 1) : 1500 * (attempt + 1); // server errors (500/502/503) often clear in a few seconds: wait longer before each retry
           vlog(`  ↻ ${model} returned HTTP ${r.status}${why ? ` (${why})` : ''}, waiting ${wait / 1000}s and retrying`); await sleep(wait); continue;
         }
@@ -552,10 +602,10 @@ async function llmRemote(model, system, user, { json, maxTokens, temp }, stats =
       const d = await r.json(), u = d.usage || {}, ch = d.choices?.[0];
       Object.assign(stats, { load: 0, pTok: u.prompt_tokens, oTok: u.completion_tokens, evalMs: 0, cost: Number(u.cost) || 0, rTok: u.completion_tokens_details?.reasoning_tokens });
       const text = (ch?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-      if (!text && ch?.finish_reason === 'length' && attempt < 4) { body.max_tokens = Math.min(body.max_tokens * 3, 2000); continue; } // reasoning model ate the budget
+      if (!text && ch?.finish_reason === 'length' && attempt < MAXA - 1) { body.max_tokens = Math.min(body.max_tokens * 3, 2000); continue; } // reasoning model ate the budget
       return text;
     } catch (e) {
-      if (e.fatal || attempt === 4) { console.error(C.red(`API error (${model}): ${e.message}${/401|403/.test(e.message) ? '  -> check your API key / model access' : ''}`)); return ''; }
+      if (e.fatal || attempt === MAXA - 1) { console.error(C.red(`API error (${model}): ${e.message}${/401|403/.test(e.message) ? '  -> check your API key / model access' : ''}`)); return ''; }
       vlog(`  ↻ ${model} ${e.name === 'TimeoutError' ? `timed out after ${REQUEST_TIMEOUT_MS / 1000}s` : 'error: ' + String(e.message).slice(0, 80)} — retrying`);
       await sleep(1000);
     }
@@ -597,11 +647,12 @@ if (N < 7 || N > 15) { console.error(`A game needs 7 to 15 players in total; --n
 const nAI = HUMAN ? N - 1 : N;
 const mafiaCount = Math.min(Math.floor((N - 1) / 2), Math.max(1, Math.round(+args.mafia) || (N >= 11 ? 3 : 2)));
 let roles = [...Array(mafiaCount).fill('Mafia'), 'Doctor', 'Sheriff'];
-const WANT_ROLE = (typeof args.role === 'string' ? args.role : 'random').replace(/^./, ch => ch.toUpperCase()).toLowerCase() === 'random' ? null : ['Mafia', 'Doctor', 'Sheriff', 'Vigilante', 'Jester', 'Serial Killer', 'Villager'].find(r => r.toLowerCase() === String(args.role).toLowerCase()) || null; // your chosen role (human seat only)
+const WANT_ROLE = (typeof args.role === 'string' ? args.role : 'random').replace(/^./, ch => ch.toUpperCase()).toLowerCase() === 'random' ? null : ['Mafia', 'Doctor', 'Sheriff', 'Vigilante', 'Jester', 'Serial Killer', 'Lover', 'Villager'].find(r => r.toLowerCase() === String(args.role).toLowerCase()) || null; // your chosen role (human seat only)
 if (!args['no-vigilante'] || (HUMAN && WANT_ROLE === 'Vigilante')) roles.push('Vigilante');
 if (!args['no-jester'] || (HUMAN && WANT_ROLE === 'Jester')) roles.push('Jester');
 if (args.serial || (HUMAN && WANT_ROLE === 'Serial Killer')) roles.push('Serial Killer');
-const HAS_SK = roles.includes('Serial Killer'), HAS_LOVER = !!args.lover;
+if (args.lover || (HUMAN && WANT_ROLE === 'Lover')) roles.push('Lover'); // the Lover is its own NEUTRAL role, bonded to one other player
+const HAS_SK = roles.includes('Serial Killer'), HAS_LOVER = roles.includes('Lover');
 const HAS_JESTER = roles.includes('Jester');
 while (roles.length < N) roles.push('Villager');
 roles = shuffle(roles);
@@ -618,18 +669,23 @@ if (HUMAN && WANT_ROLE) { // swap roles so you get the one you picked; everyone 
 players.forEach((p, i) => { Object.assign(p, { role: roles[i], alive: true, notes: [], memory: '', revealed: null, lt: (LEARN && !p.human) ? loadLT(p.name) : null }); });
 const byName = n => players.find(p => p.name === n);
 const alive = () => players.filter(p => p.alive);
-// team = who you win with. Normally your role decides it; a LOVER takes the team of the player they are bonded with.
+// team = who you win with. Normally your role decides it. The LOVER is a NEUTRAL role (like the Jester and the Serial Killer): it is bonded to one other player (Mafia, Villager, Town power role, Jester or Serial Killer),
+// wins only when THAT player's side wins while the Lover is still alive, is counted in nobody's numbers, and sits in no night chat. To the Sheriff and in the reveal it looks like its partner's team.
 players.forEach(p => { p.team = p.role === 'Mafia' ? 'Mafia' : p.role === 'Serial Killer' ? 'SK' : p.role === 'Jester' ? 'Jester' : 'Town'; });
-if (HAS_LOVER) { // one town player is bonded with one other random player; if that player is Jester they become a plain Villager
-  const a = pick1(players.filter(q => q.team === 'Town')), b = a && pick1(players.filter(q => q !== a));
+if (HAS_LOVER) {
+  const a = players.find(q => q.role === 'Lover'), b = a && pick1(players.filter(q => q !== a));
   if (a && b) {
-    if (b.role === 'Jester') { b.role = 'Villager'; b.team = 'Town'; }
-    a.love = b.name; b.love = a.name; a.team = b.team;
-    for (const [x, y] of [[a, b], [b, a]]) x.loveNote = `You are bonded as LOVERS with ${y.name}. You are on the same team: ${y.team === 'Mafia' ? 'you both play for the MAFIA' : y.team === 'SK' ? 'you both play for the SERIAL KILLER and win together' : 'you both play for the TOWN'}. If one of you dies the other dies too, so protect each other. Nobody else knows about the bond until one of you dies.`;
+    let jesterNote = '';
+    if (b.role === 'Jester') { b.role = 'Villager'; b.team = 'Town'; jesterNote = true; } // bonded to the Jester: the Jester becomes a plain Villager
+    a.lover1 = true; a.love = b.name; b.love = a.name; a.team = b.team;
+    const winSide = b.team === 'Mafia' ? 'the MAFIA win' : b.team === 'SK' ? 'the SERIAL KILLER wins' : 'the TOWN wins';
+    a.loveNote = `You are the LOVER, a NEUTRAL role: you are secretly bonded with ${b.name} (${b.role}) and you BOTH know it. You belong to no faction and nobody counts you in their numbers, but you win only if ${winSide} (${b.name}'s side) AND you are still alive at the end. You have no night action. You are NOT part of any night chat or plan, even if ${b.name} is Mafia or the Serial Killer. If either of you dies, the other dies of a broken heart, so protect each other. Nobody else knows about the bond until one of you dies.${b.team === 'Mafia' ? ' The Sheriff will see you as Mafia.' : ''}`;
+    b.loveNote = `${a.name} is your LOVER, a neutral secretly bonded to you; you BOTH know it. ${a.name} wins only if your side wins and ${a.name} is still alive, is not counted in anyone's numbers and takes no part in your night plans. If either of you dies, the other dies of a broken heart. Nobody else knows about the bond until one of you dies.${jesterNote ? ' Because of the bond you are NO LONGER the Jester: you are now a plain Villager on the Town\'s side.' : ''}${b.role === 'Serial Killer' ? ` NEVER choose ${a.name} as a kill target: it would kill you too.` : ''}${b.team === 'Mafia' ? ` Killing ${a.name} would kill you too, so never name ${a.name} as the kill. ${a.name} looks like Mafia to the Sheriff.` : ''}`;
   }
 }
-const isMafia = p => p.team === 'Mafia', isSK = p => p.team === 'SK';
-const roleLbl = p => p.role + (p.love ? ', Lovers' : '');
+const isMafia = p => p.team === 'Mafia', isSK = p => p.team === 'SK'; // as the Sheriff and the reveal see them (a Lover bonded to the Mafia reads as Mafia)
+const inMafia = p => p.team === 'Mafia' && !p.lover1; // a real Mafia member: night chat, kills, parity
+const roleLbl = p => p.role === 'Lover' ? `Lover (bonded to ${p.love})` : p.role + (p.love ? ', Lovers' : '');
 const human = HUMAN ? byName(HUMAN_NAME) : null;
 
 const g = { log: [], facts: [], hiddenPriv: [], votesReceived: {}, mafiaLog: [], claims: {}, night: 0, lastProtect: null, vigUsed: false, transcript: [] };
@@ -642,7 +698,7 @@ function emitState(over = false, talk = false) {
   if (!WEB) return;
   webEmit({ t: 'state', over, talk, me: human ? human.name : null, meAlive: human ? human.alive : false, players: players.map(p => ({
     name: p.name, alive: p.alive, you: !!p.human, revealed: p.revealed, model: all && p.model ? p.model.split('/').pop() : null,
-    role: all || p === human || (human && isMafia(human) && isMafia(p)) ? p.role : null, love: all || p === human || (human && human.love === p.name) ? p.love || null : null })) });
+    role: all || p === human || (human && inMafia(human) && inMafia(p)) ? p.role : null, love: all || p === human || (human && human.love === p.name) ? p.love || null : null })) });
 }
 function pub(line) { g.log.push(strip(line)); g.transcript.push({ t: 'public', line }); console.log(line); }
 function priv(line, who = 'god') { // private info: shown to spectator, or to the human if it's theirs
@@ -658,12 +714,12 @@ function flushPriv() { // you can finally see what the Doctor, Sheriff and Vigil
 }
 function mafiaSay(line, quiet = false) { // quiet = the human typed it, so it is already on screen
   g.mafiaLog.push(line); g.transcript.push({ t: 'mafia', line });
-  if (!quiet && (!human || !human.alive || isMafia(human))) console.log(C.red(line));
+  if (!quiet && (!human || !human.alive || inMafia(human))) console.log(C.red(line));
   else if (quiet && WEB) webEmit({ t: 'line', text: C.red(line) }); // your own Mafia-chat line: terminal already shows it, the browser does not
 }
 
 // ---------- prompts ----------
-const RULES = `GAME RULES: Mafia game. Night: Mafia secretly choose a victim, the Doctor protects one player, the Sheriff checks one player (Mafia / Not Mafia), the Vigilante may shoot once. Morning: deaths are announced only as "X died" with no role or cause. Day: players discuss, then everyone votes for a player to execute or SKIPs. Most votes is executed; a tie or a SKIP win means nobody dies. An executed player is revealed only as "Mafia" or "Not Mafia". Town wins when all Mafia (and the Serial Killer, if there is one) are dead; Mafia win when they equal or outnumber the rest (and the Serial Killer is dead).${HAS_SK ? ' There is also a SERIAL KILLER: a lone neutral killer who secretly kills one player EVERY night (separately from the Mafia, the Doctor can save from either), looks like Not Mafia to the Sheriff, and wins alone by killing until they equal or outnumber everyone else once the Mafia are dead.' : ''}${HAS_LOVER ? ' There are also two LOVERS: two players secretly bonded together who share a team, and if one dies the other dies of a broken heart. A dead Lover is revealed as Lovers.' : ''}${players.some(q => q.role === 'Jester') ? ' There is also a JESTER (a neutral player on nobody\'s team): if the town votes the Jester out during the day, the game ends at once and the Jester wins alone, so the town LOSES. The Jester looks like a villager to the Sheriff (Not Mafia). Be careful about executing a player who seems to be asking for it.' : ''}`;
+const RULES = `GAME RULES: Mafia game. Night: Mafia secretly choose a victim, the Doctor protects one player, the Sheriff checks one player (Mafia / Not Mafia), the Vigilante may shoot once. Morning: deaths are announced only as "X died" with no role or cause. Day: players discuss, then everyone votes for a player to execute or SKIPs. Most votes is executed; a tie or a SKIP win means nobody dies. An executed player is revealed only as "Mafia" or "Not Mafia". Town wins when all Mafia (and the Serial Killer, if there is one) are dead; Mafia win when they equal or outnumber the rest (and the Serial Killer is dead).${HAS_SK ? ' There is also a SERIAL KILLER: a lone neutral killer who secretly kills one player EVERY night (separately from the Mafia, the Doctor can save from either), looks like Not Mafia to the Sheriff, and wins alone by killing until they equal or outnumber everyone else once the Mafia are dead.' : ''}${HAS_LOVER ? ' There is also a LOVER: a neutral player secretly bonded to one other player. The pair know each other. The Lover wins only when their partner\'s side wins and the Lover is still alive, takes no part in any night chat or kill, and counts for nobody\'s numbers. If either of the pair dies the other dies of a broken heart, and a dead pair is revealed as Lovers. To the Sheriff the Lover looks like their partner (Mafia if the partner is Mafia). If the partner is the Jester, the Jester becomes a plain Villager.' : ''}${players.some(q => q.role === 'Jester') ? ' There is also a JESTER (a neutral player on nobody\'s team): if the town votes the Jester out during the day, the game ends at once and the Jester wins alone, so the town LOSES. The Jester looks like a villager to the Sheriff (Not Mafia). Be careful about executing a player who seems to be asking for it.' : ''}`;
 const ROLE_TEXT = {
   Mafia: 'You are MAFIA. Blend in, deflect suspicion and mislead the town during the day. Never admit you are Mafia.',
   Doctor: 'You are the DOCTOR. Each night you protect one living player (yourself allowed), never the same player two nights running.',
@@ -671,6 +727,7 @@ const ROLE_TEXT = {
   Vigilante: 'You are the VIGILANTE. Once per game, from Night 2 on, you may shoot a player. Never shoot yourself, a claimed power role, or a confirmed innocent.',
   Jester: 'You are the JESTER, a neutral role: you win ONLY if the town votes you out during the day, and then the game ends at once with you as the sole winner. You have no night power. If the Mafia or the Vigilante kill you at night, you lose. Get suspected and voted out, but never say you are the Jester and never be so obvious that people see through it.',
   'Serial Killer': 'You are the SERIAL KILLER, a lone neutral killer. Each night you secretly kill one player (the Mafia kill separately, and the Doctor may save either victim). The Sheriff sees you as Not Mafia. You win alone when the Mafia are dead and you equal or outnumber everyone else. Pretend to be a harmless villager by day, never reveal your role, and keep from being voted out.',
+  Lover: 'You are the LOVER, a neutral role. See your bond below: you win with your partner\'s side as long as you are alive. Act like a normal player by day and protect your partner without exposing the bond.',
   Villager: 'You are a plain VILLAGER with no power. Find the Mafia with logic and votes.',
 };
 // Prompt layout is deliberate: the system text and the PUBLIC LOG are identical for every player, and the
@@ -681,9 +738,8 @@ function sys(p) {
   const dead = players.filter(q => !q.alive).map(q => q.name);
   const facts = g.facts.length ? `\nWHAT HAS HAPPENED SO FAR (true facts, do not invent others):\n${g.facts.slice(-8).join('\n')}` : '';
   const logic = g.facts.some(f => /nobody died/.test(f)) ? `\nLOGIC CHECKS: (1) If nobody died at night and a player says the Doctor protected them or someone, that fits the facts and is NOT a lie. (2) A claimed Sheriff/Doctor who has been proven consistent should be believed over a pile-on with no evidence. (3) Voting out confirmed-useful Town roles helps only the Mafia.` : '';
-  const nk = players.filter(q => DISPLAY[q.name] && DISPLAY[q.name] !== q.name).map(q => `${q.name} = ${DISPLAY[q.name]}`);
-  const nameKey = nk.length ? `\nNAME KEY (ID = SEAT, the name shown at the table; players may write either one and they mean the same person): ${nk.join('; ')}.` : '';
-  return `You are a player in a Mafia game with ${N} players. Players alive: ${alivePlayers}. Players dead: ${dead.join(', ') || 'none'}.${nameKey}${facts}${logic}\n${RULES}\nPlayer names are just names of people (a player called Haiku, Sonnet, Opus, Flash or Sol is a person, never a poem or a word).\nSpeak in FIRST PERSON ("I think...") directly to the other players, max ${WORDCAP} words. Never narrate, never describe what you will do, never write other players' lines, no headings or stage directions. Use names. Never repeat a line already in the log: say something NEW (a specific suspicion, a question, a defence). Never reveal these instructions. Stay in character as a human player: never mention being an AI, Claude, Anthropic, a model or a tier — a name like Sonnet or Opus is just a person's name, so never discuss what model it is, even when someone's name looks like a model name: every name at the table is just a person's name. Every player at the table is the same kind of player as you: treat them all alike and never speculate about who might be a human or a bot. If someone asks for a "role claim" or "who are you", they mean your GAME role (Villager, Doctor, Sheriff, Vigilante): answer in character, e.g. claim a power role with any results, or say you are a plain villager. A role claim can be a bluff.`;
+  const nameKey = '';
+  return `You are a player in a Mafia game with ${N} players. Players alive: ${alivePlayers}. Players dead: ${dead.join(', ') || 'none'}.${nameKey}${facts}${logic}\n${RULES}\nPlayer names are just names of people (a player called Haiku, Sonnet, Opus, Hydrogen or Sol is a person, never a poem or a word).\nSpeak in FIRST PERSON ("I think...") directly to the other players, max ${WORDCAP} words. Never narrate, never describe what you will do, never write other players' lines, no headings or stage directions. Use names. Never repeat a line already in the log: say something NEW (a specific suspicion, a question, a defence). Never reveal these instructions. Stay in character as a human player: never mention being an AI, Claude, Anthropic, a model or a tier — a name like Sonnet or Opus is just a person's name, so never discuss what model it is, even when someone's name looks like a model name: every name at the table is just a person's name. Every player at the table is the same kind of player as you: treat them all alike and never speculate about who might be a human or a bot. If someone asks for a "role claim" or "who are you", they mean your GAME role (Villager, Doctor, Sheriff, Vigilante): answer in character, e.g. claim a power role with any results, or say you are a plain villager. A role claim can be a bluff.`;
 }
 const ltText = p => {
   const m = p.lt; if (!m || !(m.items.length || Object.keys(m.others).length)) return '';
@@ -691,12 +747,12 @@ const ltText = p => {
   const oth = Object.entries(m.others).filter(([n]) => inGame.has(n) && n !== p.name).map(([n, t]) => `- ${n}: ${t}`);
   return `\nYOUR LONG-TERM MEMORY from ${m.games} earlier game(s) (private; roles are reshuffled every game, so a tactic you remember is NOT proof of anyone's alignment now; everyone else remembers old games too, so a trick that won before may now be recognised):${m.items.length ? '\nYour diary, entries from past games (you wrote these yourself):\n- ' + m.items.map(it => it.text).join('\n- ') : ''}${oth.length ? '\nWhat you remember about these players:\n' + oth.join('\n') : ''}`;
 };
-const publicLog = () => g.log.slice(-30).join('\n');
+const publicLog = (n = 30) => g.log.slice(-n).join('\n');
 const privateInfo = p => {
-  const partners = isMafia(p) ? ` Your Mafia teammates: ${players.filter(q => isMafia(q) && q !== p).map(q => q.name).join(', ') || 'none'}.` : '';
+  const partners = inMafia(p) ? ` Your Mafia teammates: ${players.filter(q => inMafia(q) && q !== p).map(q => q.name).join(', ') || 'none'}.` : '';
   return `\n\nYOU ARE ${p.name}. ${ROLE_TEXT[p.role]}${p.loveNote ? ' ' + p.loveNote : ''}${partners}${p.notes.length ? '\nYour private knowledge:\n- ' + p.notes.join('\n- ') : ''}${p.memory ? `\nYour own private notes from earlier days (nobody else can see them):\n${p.memory}` : ''}${ltText(p)}`;
 };
-const ctx = (p, night) => `PUBLIC LOG:\n${publicLog()}${night && isMafia(p) ? `\n\nMAFIA PRIVATE CHAT TONIGHT:\n${g.mafiaLog.slice(-12).join('\n')}` : ''}${privateInfo(p)}`;
+const ctx = (p, night) => `PUBLIC LOG:\n${publicLog(30)}${night && inMafia(p) ? `\n\nMAFIA PRIVATE CHAT TONIGHT:\n${g.mafiaLog.slice(-12).join('\n')}` : ''}${privateInfo(p)}`;
 
 // ---------- human input ----------
 async function ask(q, meta = {}) {
@@ -715,23 +771,23 @@ async function ask(q, meta = {}) {
 // ---------- actions ----------
 let WORDCAP = 25; // message length limit in words: 25 in the day talk; 45 for vote reasons and trash talk (2 sentences). night() resets it.
 const LONG = () => WORDCAP > 25;
-const clean = (p, s) => {
+const cleanBase = (p, s) => {
   // 1) cut off runaway "continued transcript" (small models love to keep writing the whole game)
   s = String(s ?? '').split(/-{3,}|PUBLIC LOG|\[Mafia\]|\[End|\bReply \(|\n/i).map(x => x.trim()).find(Boolean) || '';
   // 2) strip name prefix, markdown and JSON leftovers
   const V = { thinks: 'think', believes: 'believe', suspects: 'suspect', agrees: 'agree', notices: 'notice', feels: 'feel', is: 'am', has: 'have', will: 'will', wonders: 'wonder', finds: 'find', sees: 'see' };
   s = s.replace(new RegExp(`^\\s*${p.name}(?:'s)?\\s+(${Object.keys(V).join('|')})\\b`, 'i'), (_, v) => 'I ' + V[v.toLowerCase()]);
   s = s.replace(new RegExp(`^\\s*\\**${p.name}\\**\\s*[:\\-]\\s*`, 'i'), '').replace(/\\"|[*`]+/g, '').replace(/["”}\]\s]+$/g, '').replace(/^["“]/, '').replace(/\s+/g, ' ').trim();
-  // 3) keep at most two COMPLETE sentences (no more messages that stop mid-word)
+  // 3) keep every COMPLETE sentence. "2 sentences" in the prompts is a request to the model, not a rule the code enforces: nothing the model finished writing is thrown away (only a fragment cut off by the token limit is dropped)
   const sents = s.match(/[^.!?]+[.!?]+/g);
   if (!sents && /\b(like|but|and|or|the|a|an|to|of|that|with|because|so|if|is|are|was|i|my|their|his|her|its?|in|on|for|as|about|than|then|who|which|when|they|you|we)$/i.test(s)) return ''; // cut off mid-sentence by the token limit: better nothing than half a thought
-  const cap = LONG() ? 420 : 300;
+  const cap = LONG() ? 900 : 650; // safety net against runaway text only; the token limit is what really bounds a message
   if (!sents) return s.slice(0, 160);
-  s = sents.slice(0, 2).map(x => x.trim()).join(' ');
-  if (s.length > cap) s = sents[0].trim(); // two sentences do not fit: keep the first whole one instead of cutting the second mid-word
-  return s.length > cap ? s.slice(0, cap).replace(/\s\S*$/, '') + '…' : s;
+  let out = ''; for (const x of sents) { const n = (out ? out + ' ' : '') + x.trim(); if (out && n.length > cap) break; out = n; }
+  return out.length > cap ? out.slice(0, cap).replace(/\s\S*$/, '') + '…' : out;
 };
 
+const clean = (p, s) => cleanBase(p, s);
 const OFFCHAR = /\b(made by anthropic|i'?m (claude|an ai|a language model)|as an ai|language model|which (tier|model) i am|can'?t (reliably )?(confirm|determine) (which|what) (model|tier))/i;
 async function speak(p, situation, night = false) {
   if (p.human) return (await ask(C.cyan(`${p.name} (you), say something (blank = pass): `), { kind: 'say' }));
@@ -768,11 +824,11 @@ async function choose(p, options, task, { allowSkip = false, night = false } = {
     for (;;) {
       if (rlClosed && !WEB) return allowSkip ? 'SKIP' : names[rnd(names.length)]; // keyboard input is gone: don't wait forever
       let a = await ask(C.cyan(`${task}\n  Options: ${names.join(', ')}${allowSkip ? ', SKIP' : ''}\n  > `), { kind: 'choose', task, options: [...names, ...(allowSkip ? ['SKIP'] : [])] });
-      a = fromDisplay(a); // you may type 'Gemini 4 Hydrogen' for the seat 'Gemini-Flash'
+      a = fromDisplay(a); // you may type 'Gemini 4 Hydrogen' for the seat 'gemini-hydrogen'
       if (allowSkip && /^skip$/i.test(a)) return 'SKIP';
       const m = names.find(n => n.toLowerCase() === a.toLowerCase());
       if (m) return m;
-      // "Flash: he piled on three people" -> vote Flash, keep the reason (longest name first, so "ChatGPT-Luna" beats a shorter prefix)
+      // "hydrogen: he piled on three people" -> vote that seat, keep the reason (longest name first, so "gpt-luna" beats a shorter prefix)
       const hit = [...names].sort((x, y) => y.length - x.length).find(x => a.toLowerCase().startsWith(x.toLowerCase()) && /^[\s:,.\-–—]+/.test(a.slice(x.length)));
       if (hit) { humanExtra = a.slice(hit.length).replace(/^[\s:,.\-–—]+/, '').trim(); return hit; }
     }
@@ -859,18 +915,22 @@ function say(p, text) {
 // ---------- night actions: WHO is chosen first (the old prompt), then a second prompt asks WHY ----------
 // The pair is shown as one private line in the role's own voice, e.g. "I need to investigate X. <reason>".
 const WHY_EXAMPLE = {
-  Sheriff: 'DeepSeek defended the confirmed Mafia Claude Sonnet. Defending the confirmed Mafia is highly suspect.',
-  Doctor: 'ChatGPT claimed Sheriff and caught Gemini. As the confirmed Sheriff, they are the most likely target for the Mafia tonight.',
-  Shoot: 'Grok is the only uncleared player left. With one Mafia remaining, this is the shot that wins the game for town.',
+  Sheriff: 'deepseek defended the confirmed Mafia claude-sonnet. Defending the confirmed Mafia is highly suspect.',
+  Doctor: 'gpt-luna claimed Sheriff and caught gemini-hydrogen. As the confirmed Sheriff, they are the most likely target for the Mafia tonight.',
+  Shoot: 'grok is the only uncleared player left. With one Mafia remaining, this is the shot that wins the game for town.',
   Hold: 'No hard info or claims make any shot risky. If I shoot I have a high chance of hitting NOT MAFIA.',
-  Serial: 'Grok has been loud and trusted by town. Killing a trusted player makes the Mafia look guilty of it and keeps me hidden.',
-  Mafia: 'Mistral is the confirmed Sheriff and the Doctor is dead. If the Sheriff checks me we lose.',
+  Serial: 'grok has been loud and trusted by town. Killing a trusted player makes the Mafia look guilty of it and keeps me hidden.',
+  Mafia: 'mistral-small is the confirmed Sheriff and the Doctor is dead. If the Sheriff checks me we lose.',
 };
 async function whyLine(p, kind, who, what) {
-  if (p.human || args['no-why']) return '';
+  if (args['no-why']) return '';
+  if (p.human) { // you explain your night choice too (optional): typed together with the pick ("name: reason") or asked right after
+    const t = clean(p, humanExtra || await ask(C.cyan('Your reason (optional, press Enter to skip): '), { kind: 'reason' })); humanExtra = '';
+    return t ? (/[.!?]$/.test(t) ? t : t + '.') : '';
+  }
   const prompt = `${ctx(p)}\n\nNight ${g.night}. You are the ${p.role}. ${what}\nYour choice: ${who}.\nNow explain WHY in 2 or 3 sentences. Point to specific things that happened or were said (who defended whom, who claimed what, how people voted, who is cleared or dead). Do not just repeat the name. Plain text only: no JSON, no name prefix, no "I choose". Example of the right style: "${WHY_EXAMPLE[kind]}"`;
   const out = await llm(p.model, sys(p), prompt, { maxTokens: 120, temp: 0.6, label: p.name, mock: () => 'Mock reason: they looked suspicious.' });
-  let t = String(out || '').replace(/^["'\s]+|["'\s]+$/g, '').replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 420).replace(/^(.{40,}[.!?])\s[^.!?]*$/, '$1');
+  let t = String(out || '').replace(/^["'\s]+|["'\s]+$/g, '').replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 700).replace(/^(.{40,}[.!?])\s[^.!?]*$/, '$1');
   if (!t || t === '...' || OFFCHAR.test(t)) return '';
   return /[.!?]$/.test(t) ? t : t + '.';
 }
@@ -891,30 +951,30 @@ async function night() {
   pub(C.yel(`\n===== NIGHT ${g.night} =====`));
   if (HIDE_NIGHT && human?.alive) console.log(C.dim('  (night: everyone is acting…)'));
   const al = alive();
-  const mafias = al.filter(isMafia);
+  const mafias = al.filter(inMafia), killers = mafias; // the Lover bonded to the Mafia is NOT in the chat and does not pick the kill
 
   // Mafia chat: each member speaks twice, in order, reading the full log. A lone Mafia has nobody to talk to, so the chat is skipped.
-  const townTargets = al.filter(p => !isMafia(p));
+  const townTargets = al.filter(p => !inMafia(p)); // the Mafia do not know who the Lover is, so a Lover can be targeted (and then the bonded Mafia member dies too)
   const targetNames = townTargets.map(q => q.name).join(', ');
   const first = g.night === 1 ? ' This is the very first night: nobody has spoken or voted yet, so do NOT invent things players "said" or "did". Pick on instinct.' : '';
-  const mafiaVisible = !human || !human.alive || isMafia(human);
+  const mafiaVisible = !human || !human.alive || inMafia(human);
   if (mafias.length > 1) for (let round = 0; round < 2; round++) for (const m of mafias) {
     const mates = mafias.filter(q => q !== m).map(q => q.name);
-    const t = await speak(m, `It is night ${g.night}. You are in the private Mafia chat with your teammates (${mates.join(', ')}). Discuss who to kill tonight and settle on ONE name together${round ? ' (this is the last round: agree with the name most of you already said, do not bring up a new one)' : ''}. Valid targets: ${targetNames}. Never suggest killing a teammate.${first}`, true);
+    const t = await speak(m, `It is night ${g.night}. You are in the private Mafia chat with your teammates (${mates.join(', ')}). Discuss who to kill tonight and settle on ONE name together${round ? ' (this is the last round: agree with the name most of you already said, do not bring up a new one)' : ''}. Valid targets: ${targetNames}. Never suggest killing a teammate.${m.love ? ` Your Lover ${m.love} is NOT in this chat: never name ${m.love} as the kill (it would kill you too).` : ''}${first}`, true);
     if (t) { mafiaSay(`[Mafia] ${m.name}: ${t}`, m.human); if (mafiaVisible) await pace(t); }
   }
   // each submits a target; the most-named target dies (a tie is broken at random)
   const votes = [];
-  for (const m of mafias) votes.push(await choose(m, townTargets, mafias.length > 1 ? 'Choose your kill target for tonight: pick the name your team settled on in the Mafia chat.' : `Choose your kill target for tonight.${first}`, { night: true }));
-  if (mafias.length === 1 && !mafias[0].human && votes[0]) { // only a LONE Mafia explains himself: with a team, the Mafia chat above already does
+  for (const m of killers) votes.push(await choose(m, townTargets, mafias.length > 1 ? 'Choose your kill target for tonight: pick the name your team settled on in the Mafia chat.' : `Choose your kill target for tonight.${first}`, { night: true }));
+  if (mafias.length === 1 && votes[0]) { // only a LONE Mafia explains himself: with a team, the Mafia chat above already does
     const r = await whyLine(mafias[0], 'Mafia', votes[0], 'You are the last Mafia alive. Pick the kill that keeps you safest.');
     if (r) { mafiaSay(`[Mafia] ${mafias[0].name}: ${r} Tonight, ${votes[0]} dies.`); mafias[0].notes.push(`Night ${g.night}: you chose to kill ${votes[0]}. ${r}`); }
   }
   const tally = {}; for (const v of votes) if (v) tally[v] = (tally[v] || 0) + 1;
   const top = Math.max(0, ...Object.values(tally)); const tied = Object.keys(tally).filter(n => tally[n] === top);
   const killTarget = tied.length ? byName(tied[rnd(tied.length)]) : null;
-  mafiaSay(`[Mafia] submitted: ${mafias.map((m, i) => `${m.name}→${votes[i]}`).join(', ')}  (kill: ${killTarget?.name})`);
-  if (killTarget) { (g.kills ||= []).push(`night ${g.night}: ${killTarget.name}`); for (const m of players.filter(q => isMafia(q) && !q.human)) { m.notes = m.notes.filter(x => !x.startsWith('Your team targeted')); m.notes.push(`Your team targeted ${g.kills.join('; ')}.`); } } // so the Mafia remember whom they attacked (a target who survived was probably saved by the Doctor)
+  mafiaSay(`[Mafia] submitted: ${killers.map((m, i) => `${m.name}→${votes[i]}`).join(', ')}  (kill: ${killTarget?.name})`);
+  if (killTarget) { (g.kills ||= []).push(`night ${g.night}: ${killTarget.name}`); for (const m of players.filter(q => inMafia(q) && !q.human)) { m.notes = m.notes.filter(x => !x.startsWith('Your team targeted')); m.notes.push(`Your team targeted ${g.kills.join('; ')}.`); } } // so the Mafia remember whom they attacked (a target who survived was probably saved by the Doctor)
 
   // Serial Killer: a second, separate kill every night
   let skTarget = null;
@@ -926,7 +986,7 @@ async function night() {
       if (skTarget) {
         sk.notes.push(`Night ${g.night}: you tried to kill ${skTarget.name}.`);
         const r = await whyLine(sk, 'Serial', skTarget.name, 'You are the Serial Killer and kill one player tonight.');
-        priv(r ? `[Serial Killer ${sk.name}] I decided to kill ${skTarget.name}. ${r}` : `[Serial Killer ${sk.name}] kills ${skTarget.name}`, sk.name);
+        priv(`[Serial Killer] ${sk.name}: ${r ? r + ' ' : ''}Tonight, ${skTarget.name} dies.`, human && human.role === 'Serial Killer' ? HUMAN_NAME : sk.name); // exactly the shape of the last-Mafia line: "[Mafia] Name: reason Tonight, X dies."
         await pace(r || 'kills');
       }
     }
@@ -1007,8 +1067,8 @@ function nudge(p) {
     const m = Object.keys(p.known || {}).find(n => p.known[n] === 'Mafia' && byName(n)?.alive);
     if (m) return ` IMPORTANT: your investigation proved ${m} is Mafia. You should strongly consider saying "I am the Sheriff, I checked ${m}: Mafia" and urging everyone to vote ${m}, unless you have a good reason to stay hidden.`;
   }
-  if (isMafia(p)) {
-    const mates = players.filter(q => isMafia(q) && q !== p).map(q => q.name);
+  if (inMafia(p)) {
+    const mates = players.filter(q => inMafia(q) && q !== p).map(q => q.name);
     return ` You are Mafia (teammates: ${mates.join(', ') || 'none'}). Accusing your teammates is strongly discouraged (only do it if it clearly helps you look innocent). Never admit anything; cast suspicion on an innocent player.`;
   }
   return '';
@@ -1019,8 +1079,8 @@ function voteHint(v) {
     const m = Object.keys(v.known || {}).find(n => v.known[n] === 'Mafia' && byName(n)?.alive);
     if (m) return ` You proved ${m} is Mafia, so you should normally vote ${m}.`;
   }
-  if (isMafia(v)) {
-    const mates = players.filter(q => isMafia(q) && q !== v).map(q => q.name);
+  if (inMafia(v)) {
+    const mates = players.filter(q => inMafia(q) && q !== v).map(q => q.name);
     return ` Your Mafia teammates are ${mates.join(', ') || 'none'}: voting for them is strongly discouraged unless it clearly helps you.`;
   }
   return '';
@@ -1175,7 +1235,7 @@ async function updateMemories() {
 }
 
 function winner() {
-  const al = alive(), m = al.filter(isMafia).length, k = al.filter(isSK).length, t = al.length - m - k;
+  const al = alive().filter(p => !p.lover1), m = al.filter(isMafia).length, k = al.filter(isSK).length, t = al.length - m - k; // the Lover counts for nobody
   if (!al.length) return 'NOBODY'; // e.g. the last Mafia and the Serial Killer killed each other
   if (!m && !k) return 'TOWN';
   if (!k && m >= t) return 'MAFIA';
@@ -1208,7 +1268,7 @@ console.log(C.bold(`AI MAFIA — ${N} players, ${mafiaCount} Mafia${MOCK ? ' (mo
 console.log(`Models: ${[...new Set(players.filter(p => !p.human).map(p => p.model))].join(' | ')}`);
 console.log('Players: ' + players.map(p => p.name + (p.human ? ' (you)' : `[${p.model.split('/').pop().split(':')[0]}]`)).join(', '));
 emitState();
-if (human) console.log(C.cyan(`\nYou are ${HUMAN_NAME}, role: ${human.role}${isMafia(human) ? `. Teammates: ${players.filter(q => isMafia(q) && q !== human).map(q => q.name).join(', ')}` : ''}`));
+if (human) console.log(C.cyan(`\nYou are ${HUMAN_NAME}, role: ${human.role}${inMafia(human) ? `. Teammates: ${players.filter(q => inMafia(q) && q !== human).map(q => q.name).join(', ')}` : ''}${human.loveNote ? '\n' + human.loveNote : ''}`));
 else players.forEach(p => console.log(C.dim(`  ${p.name}: ${roleLbl(p)}`)));
 pub(`Game starts. Players: ${players.map(p => p.name).join(', ')}.`);
 
@@ -1223,17 +1283,17 @@ async function learnFromGame(win) {
   const names = players.map(q => q.name);
   const one = async p => {
     const m = loadLT(p.name) || emptyLT(p.name); m.games++;
-    const mafiaPart = isMafia(p) ? `\n\nYOUR TEAM'S PRIVATE CHAT:\n${g.mafiaLog.slice(-14).join('\n')}` : '';
+    const mafiaPart = inMafia(p) ? `\n\nYOUR TEAM'S PRIVATE CHAT:\n${g.mafiaLog.slice(-14).join('\n')}` : '';
     const context = `The Mafia game has just ended. RESULT: ${winText(win)} won. ROLES: ${reveal}. You were ${p.role}.\n\nPUBLIC LOG (end of game):\n${pubLines}${mafiaPart}`;
     const raws = [], snap = () => m.items.length + '|' + JSON.stringify(m.others), sh = x => String(x).split('/').pop();
     const mkCall = (model, system) => async user => { const t = await llm(model, system, user, { json: true, maxTokens: 550, temp: 0.4, mock: () => JSON.stringify({ add: [`As ${p.role}, stay consistent.`], drop: [], merge: [], others: { [pick(p)?.name || 'x']: 'Pushed votes early.' } }) }); raws.push(String(t || '')); return t; };
     const sysOwn = `You are ${p.name}, a player in a Mafia game that has just ended. You keep a private long-term memory that you read before every future game. Be honest and concrete.`;
     const sysScribe = `You are writing the private long-term memory of ${p.name}, a player in a Mafia game that has just ended, in ${p.name}'s own first-person voice. ${p.name}'s own model could not do it. Be honest and concrete.`;
-    const before = snap(), nid0 = m.nextId;
-    let ok = await curate(m, context, 'game', mkCall(p.model, sysOwn), names, p.role), by = p.model;
+    const before = snap();
+    let ok = await curate(m, context, 'game', mkCall(p.model, sysOwn), names, p.role, p.lover1 ? 'neutral' : p.team), by = p.model;
     const unchanged = ok && snap() === before;
-    if ((!ok || (unchanged && !m.items.length) || (ok && m.nextId === nid0)) && SCRIBE && SCRIBE !== p.model) { // own model failed (or never wrote anything at all): a second model writes for this seat
-      const ok2 = await curate(m, context, 'game', mkCall(SCRIBE, sysScribe), names, p.role);
+    if ((!ok || (unchanged && !m.items.length)) && SCRIBE && SCRIBE !== p.model) { // own model failed (or never wrote anything at all): a second model writes for this seat
+      const ok2 = await curate(m, context, 'game', mkCall(SCRIBE, sysScribe), names, p.role, p.lover1 ? 'neutral' : p.team);
       if (ok2) { ok = true; by = SCRIBE; }
     }
     if (!ok) {
@@ -1241,8 +1301,8 @@ async function learnFromGame(win) {
       console.log(C.red('  ' + fl)); g.transcript.push({ t: 'notes', who: p.name, line: fl }); webEmit({ t: 'line', text: C.red(fl), kind: 'notes' });
       return; // the old memory stays
     }
-    if (snap() === before) { const nl = `[Learned ${p.name}] nothing new from ${sh(by)}${!m.items.length ? ` (it answered: ${JSON.stringify(String(raws[raws.length - 1] || '(empty)').replace(/\s+/g, ' ').slice(0, 160))})` : ''}${m.nextId === nid0 && m.items.length ? ` (no new lesson; it answered: ${JSON.stringify(String(raws[raws.length - 1] || '(empty)').replace(/\s+/g, ' ').slice(0, 120))})` : ''}`; console.log(C.dim('  ' + nl)); g.transcript.push({ t: 'notes', who: p.name, line: nl }); webEmit({ t: 'line', text: C.dim(nl), kind: 'notes' }); return; }
-    const line = `[Learned ${p.name}${by !== p.model ? ` (written by ${sh(by)}, ${sh(p.model)} failed)` : ''}] ${m.items.length}/${MEM_LIMIT} lessons${m.nextId === nid0 ? ' (no NEW lesson this game)' : ''}. Newest: ${m.items.filter(it => it.src === 'game').slice(-2).map(it => it.text).join(' | ')}`;
+    if (snap() === before) { const nl = `[Learned ${p.name}] nothing new from ${sh(by)}${!m.items.length ? ` (it answered: ${JSON.stringify(String(raws[raws.length - 1] || '(empty)').replace(/\s+/g, ' ').slice(0, 160))})` : ''}`; console.log(C.dim('  ' + nl)); g.transcript.push({ t: 'notes', who: p.name, line: nl }); webEmit({ t: 'line', text: C.dim(nl), kind: 'notes' }); return; }
+    const line = `[Learned ${p.name}${by !== p.model ? ` (written by ${sh(by)}, ${sh(p.model)} failed)` : ''}] ${m.items.length}/${MEM_LIMIT} lessons. Newest: ${m.items.filter(it => it.src === 'game').slice(-2).map(it => it.text).join(' | ')}`;
     g.transcript.push({ t: 'notes', who: p.name, line });
     webEmit({ t: 'line', text: C.dim(line), kind: 'notes' });
   };
@@ -1292,6 +1352,7 @@ while (!win) {
 }
 pub(C.yel(`\n===== ${win} WINS =====`));
 pub('Roles: ' + players.map(p => `${p.name}=${roleLbl(p)}`).join(', '));
+{ const lv = players.find(p => p.lover1); if (lv && lv.alive && win !== 'JESTER' && win !== 'NOBODY' && ({ TOWN: 'Town', MAFIA: 'Mafia', 'SERIAL-KILLER': 'SK' })[win] === lv.team) pub(C.yel(`${lv.name}, the Lover, wins too: ${lv.love}'s side won and they are still alive.`)); }
 emitState(true, !args['no-postgame']);
 await postGame(win);
 emitState(true);
