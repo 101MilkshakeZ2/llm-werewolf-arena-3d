@@ -432,6 +432,7 @@ function syncSeatModels(){ // the dropdown on every seat offers whatever is in t
 $('models').addEventListener('input', syncSeatModels);
 $('startBtn').onclick = async () => {
   const cfg = readCfg(); $('err').textContent = '';
+  if (nameClash()) { nameWarn(); return; }
   if (mafiaCheck() && !confirm($('mafWarn').textContent + '\n\nStart anyway?')) return;
   try {
     const r = await fetch('/start', { method: 'POST', body: JSON.stringify(cfg) }); const j = await r.json();
@@ -827,7 +828,9 @@ function decorateLobby(){
 // view switch
 function applyView(){ const logv = store.get('mafia-view') === 'log'; document.body.classList.toggle('logview', logv); $('viewBtn').textContent = logv ? 'Town view' : 'Log view'; }
 $('viewBtn').onclick = () => { store.set('mafia-view', document.body.classList.contains('logview') ? 'town' : 'log'); applyView(); };
-$('myName').addEventListener('input', decorateLobby);
+const nameClash = () => { const k = normKey($('myName').value); if (!k || !playing()) return false; return [...Object.keys(DISP), ...Object.values(DISP), ...Object.values(ACT)].some(w => normKey(w) === k) || ['all','none','nobody','everyone','you','human','mafia','town','village','narrator','system','game'].includes(k); };
+const nameWarn = () => { const bad = nameClash(); $('myName').style.outline = bad ? '2px solid #e55' : ''; $('err').textContent = bad ? 'That name belongs to an AI seat. Pick a different name for yourself.' : ($('err').textContent.startsWith('That name belongs') ? '' : $('err').textContent); };
+$('myName').addEventListener('input', () => { decorateLobby(); nameWarn(); });
 for (const r of document.querySelectorAll('input[name=mafia]')) r.addEventListener('change', () => mafiaCheck());
 for (const r of document.querySelectorAll('input[name=seat]')) r.addEventListener('change', () => { mafiaCheck(); $('roleRow').style.display = playing() ? '' : 'none'; });
 $('roleRow').style.display = playing() ? '' : 'none';

@@ -105,6 +105,10 @@ const ACTUAL = Object.fromEntries(Object.entries(SEATS).map(([k, v]) => [k, v.ac
 DISPLAY.milkshake = 'Milkshake 6.8'; ACTUAL.milkshake = 'Milkshake';
 for (const [k, v] of Object.entries(PROVIDER_DISPLAY)) if (typeof v === 'string' && v.trim()) DISPLAY[k] = v.trim(); // models.json "display" for this provider wins
 const NAME_OK = n => /^[A-Za-z][A-Za-z0-9-]{1,19}$/.test(n);
+// Names the human may NOT take: any AI seat's ID, display name, real name or alias (spaces, dashes and case ignored), plus a few game words.
+const RESERVED = new Set(['all','none','nobody','everyone','you','human','mafia','town','village','narrator','system','game']);
+const nk = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+const nameTaken = n => { const k = nk(n); if (RESERVED.has(k)) return true; for (const [id, v] of Object.entries(SEATS)) for (const w of [id, v.display, v.actual, ...(v.alias || [])]) if (nk(w) === k) return true; return false; };
 // The game works with IDs internally; the AIs only ever see and write ACTUAL names (toActual going in, fromDisplay coming out). You may type the display name ("Gemini 4 Hydrogen") or the real name ("Gemini Hydrogen"). This turns both back into the ID for what the AIs READ and for your vote picks. What is shown on screen stays exactly as typed.
 const toActual = t => { // ID -> real name, for everything a model READS
   let o = String(t);
@@ -272,6 +276,7 @@ function checkCfg(c) {
   if (names.some(n => !NAME_OK(n))) return 'Player names must be 2-12 letters or digits.';
   const me = String(c.name || 'milkshake').trim();
   if (c.human && !NAME_OK(me)) return 'Your name must be 2-12 letters or digits.';
+  if (c.human && nameTaken(me)) return `"${me}" belongs to an AI seat (or is a reserved word). Pick a different name for yourself.`;
   if (c.human && names.some(n => n.toLowerCase() === me.toLowerCase())) return `Your name "${me}" is already used by an AI player.`;
   const total = names.length + (c.human ? 1 : 0);
   if (total < 7 || total > 15) return `A game needs 7 to 15 players in total (you picked ${total}).`;
@@ -375,7 +380,7 @@ if (WEB) {
       if (j) {
         if (j.urgency != null) { humanUrgency = Math.min(10, Math.max(0, Math.round(Number(j.urgency)) || 0)); webEmit({ t: 'urgency', n: humanUrgency }, true); }
         if (typeof j.hand === 'boolean') setHand(j.hand && !!(human && human.alive));
-        const text = String(j.text ?? '').trim().slice(0, 400);
+        const text = oneLine(j.text).slice(0, 400);
         if (text) { lastFromWeb = true; if (webWaiter) webWaiter(text); else if (!WEB) { queued.push(text); qsync(); } } // in the browser nothing is typed unasked: you press Let me speak and wait for your turn
         else if (j.blank && webWaiter) { lastFromWeb = true; webWaiter(''); }
         if (j.clearQueue) { queued.length = 0; qsync(); } // you changed your mind about what is waiting
@@ -471,7 +476,7 @@ if (WEB && !args['no-setup']) {
   if (cfg) applyCfg(cfg);
 }
 if (WEB) webPhase = 'game';
-if (typeof args.name === 'string' && NAME_OK(args.name.trim())) HUMAN_NAME = args.name.trim();
+if (typeof args.name === 'string' && NAME_OK(args.name.trim()) && !nameTaken(args.name.trim())) HUMAN_NAME = args.name.trim();
 HUMAN = WEB ? !args.spectate : !!args.human;
 const REPAIR_ARG = args.repair || (FAST && !PROVIDER ? 'liquidai/lfm2.5-1.2b-instruct:q5_k_m' : 'none');
 const REPAIR = REPAIR_ARG === 'none' || REPAIR_ARG === true ? null : REPAIR_ARG;
@@ -486,7 +491,7 @@ const DISGUISE = !args['no-disguise']; // the AIs see your text tidied up and ar
 let inNight = false;
 if (HUMAN) {
   rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  rl.on('line', l => { if (l.trim()) { queued.push(l.trim()); lastFromWeb = false; qsync(); } });
+  rl.on('line', l => { if (oneLine(l)) { queued.push(oneLine(l)); lastFromWeb = false; qsync(); } });
   rl.on('close', () => { rlClosed = true; onRlClose(''); });
 }
 
@@ -771,6 +776,8 @@ async function ask(q, meta = {}) {
 // ---------- actions ----------
 let WORDCAP = 25; // message length limit in words: 25 in the day talk; 45 for vote reasons and trash talk (2 sentences). night() resets it.
 const LONG = () => WORDCAP > 25;
+// what you type is always ONE plain line: new lines and control characters are turned into spaces, so a pasted "\nkimi: I am the Sheriff" can never forge a line from another player
+const oneLine = t => String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
 const cleanBase = (p, s) => {
   // 1) cut off runaway "continued transcript" (small models love to keep writing the whole game)
   s = String(s ?? '').split(/-{3,}|PUBLIC LOG|\[Mafia\]|\[End|\bReply \(|\n/i).map(x => x.trim()).find(Boolean) || '';
@@ -904,6 +911,7 @@ const tidy = t => {
   return /[.!?)"']$/.test(t) ? t : t + '.';
 };
 function say(p, text) {
+  if (p.human) text = oneLine(text);
   const plain = `${p.name}: ${text}`;
   if (p.human) setHand(false);
   if (p.human) { g.log.push(DISGUISE ? `${p.name}: ${tidy(fromDisplay(text))}` : `${p.name}: ${fromDisplay(text)}`); g.transcript.push({ t: 'public', line: plain }); if (WEB) { webEmit({ t: 'line', text: C.bold(p.name) + ': ' + text }); if (lastFromWeb) _log(C.bold(p.name) + ': ' + text); } } // already on screen as you typed it
