@@ -72,6 +72,8 @@ Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your envi
 --role Sheriff              your role when you play
 --mafia 3                   number of Mafia
 --no-vigilante  --no-jester turn optional roles off
+--classic-prompt            switch off the extra advice on weighing claims (Sheriff, Doctor, Jester)
+--open                      open the browser tab on start (off by default)
 --vig bold|cautious         Vigilante style (bold by default)
 --urgency light|balanced|full
 --think low                 ask reasoning models to think less (cheaper)

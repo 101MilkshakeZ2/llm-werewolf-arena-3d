@@ -11,10 +11,11 @@
       "kimi": "~moonshotai/kimi-latest",
       "deepseek": "~deepseek/deepseek-flash-latest",
       "glm": "~z-ai/glm-flash-latest",
-      "qwen": "qwen/qwen3.8-flash",
-      "muse": "meta/muse-glimmer-30b",
+      "qwen": "qwen/qwen4-35b-a3b",
+      "muse": "meta/muse-ember",
       "gemma": "google/gemma-4-31b-it",
-      "mistral-small": "mistralai/mistral-small-2603"
+      "z2": "liquid/lfm-2.5-24b-a2b",
+      "tencent": "tencent/hy4-flash"
     },
     "fallback": "openai/gpt-oss-120b",
     "display": {
@@ -77,6 +78,23 @@
     "openai/gpt-oss-120b": [
       0.05,
       0.25
+    ],
+    "liquid/lfm-2.5-24b-a2b": [
+      0.05,
+      0.7
+    ],
+    "qwen/qwen4-35b-a3b": [
+      0.039,
+      0.29
+    ],
+    "tencent/hy4-flash": [
+      0.05,
+      0.2
+    ],
+    "meta/muse-ember": [
+      0.1,
+      0.5
     ]
-  }
+  },
+  "local": {}
 }

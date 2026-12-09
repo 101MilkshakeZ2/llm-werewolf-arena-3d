@@ -11,11 +11,12 @@
       "gemma": "provider/model-slug",
       "deepseek": "provider/model-slug",
       "kimi": "provider/model-slug",
-      "qwen": "provider/model-slug",
+      "qwen": "qwen/qwen4-35b-a3b",
       "glm": "provider/model-slug",
       "grok": "provider/model-slug",
       "muse": "provider/model-slug",
-      "mistral-small": "provider/model-slug"
+      "z2": "liquid/lfm-2.5-24b-a2b",
+      "tencent": "tencent/hy4-flash"
     },
     "full": {
       "claude-sonnet": "provider/model-slug",
@@ -30,8 +31,7 @@
       "qwen": "provider/model-slug",
       "glm": "provider/model-slug",
       "grok": "provider/model-slug",
-      "muse": "provider/model-slug",
-      "mistral-small": "provider/model-slug"
+      "muse": "provider/model-slug"
     },
     "fallback": "openai/gpt-oss-120b",
     "display": {
@@ -42,6 +42,19 @@
     "provider/model-slug": [
       0.1,
       0.5
+    ],
+    "liquid/lfm-2.5-24b-a2b": [
+      0.05,
+      0.7
+    ],
+    "qwen/qwen4-35b-a3b": [
+      0.039,
+      0.29
+    ],
+    "tencent/hy4-flash": [
+      0.05,
+      0.2
     ]
-  }
+  },
+  "local": {}
 }

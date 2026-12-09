@@ -24,7 +24,7 @@
   #app{display:flex;flex-direction:column;height:100%;max-width:1180px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
   #top{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--dim);flex-wrap:wrap}
   #top b{color:var(--acc);letter-spacing:.08em}
-  #top .sp{flex:1}
+  #top .sp{flex:0} #phase:empty,#role:empty{display:none}
   #phase{color:var(--yel)} #role{color:var(--cyan)}
   #top label{cursor:pointer;user-select:none}
   /* ---- setup screen ---- */
@@ -106,17 +106,15 @@
 <div id="fsBar"><span id="fsInfo"></span><button class="btn" id="fsExit" title="Leave fullscreen (Esc also works)">Exit fullscreen</button></div>
 <div id="app">
   <div id="top">
-    <b>AI MAFIA</b><span id="phase"></span><span class="sp"></span><span id="role"></span>
+    <b>AI MAFIA</b><span id="phase"></span><span id="role"></span>
     <label id="notesL" class="hide"><input type="checkbox" id="notesT" checked> AI notes</label>
     <button class="btn hide" id="newBtn">New game</button>
     <button class="btn hide" id="skipBtn" title="Stop the post game discussion and move on">Skip trash talk</button>
     <button class="btn" id="voiceBtn" title="Read messages aloud (browser voices)">Voices: off</button>
     <button class="btn" id="vcfgBtn" title="Choose the voice, pitch and speed of every player (and yours)">Voice settings</button>
-    <button class="btn" id="camBtn" title="Camera: follow whoever is speaking, or the default wide shot">Cam: follow</button>
     <button class="btn hide" id="skinBtn" title="Give yourself a Minecraft body: on = your skin, off = the normal AI body">Skin: none</button>
     <button class="btn hide" id="skinUp" title="Upload a Minecraft skin (a 64x64 PNG, like the ones from minecraft.net or skin sites)">Upload skin</button><input type="file" id="skinFile" accept="image/png" hidden>
     <button class="btn hide" id="bodyBtn" title="Body style for every player: Default (AI bodies), Minecraft (only players with a skin in the skins folder) ">Bodies: Default</button>
-    <button class="btn hide" id="townStyleBtn" title="Which 3D town to play in: Classic (village square) or Sci-fi (space station with a neon street)">Town style: Sci-fi</button>
     <button class="btn" id="fsBtn" title="Fullscreen: only the town and your typing box (Esc to leave)">Fullscreen</button>
     <button class="btn" id="t3Btn" title="Switch between the 3D town and the flat drawing">Town: 3D</button>
     <button class="btn" id="viewBtn">Log view</button>
@@ -133,7 +131,7 @@
     <div class="rowf" style="gap:6px"><span style="width:60px">height</span><input type="range" id="orbH" min="1.2" max="9" step="0.1" style="flex:1"><b id="orbHv" style="width:34px;text-align:right"></b></div>
     <div class="rowf" style="gap:6px"><span style="width:60px">tilt °</span><input type="range" id="orbT" min="0" max="65" step="0.5" style="flex:1"><b id="orbTv" style="width:34px;text-align:right"></b></div>
     <div class="rowf" style="gap:6px"><span style="width:60px">turn (s)</span><input type="range" id="orbS" min="10" max="120" step="1" style="flex:1"><b id="orbSv" style="width:34px;text-align:right"></b></div>
-    <div class="rowf" style="gap:6px"><button class="btn" id="orbPeek">peek: hide menu</button><button class="btn" id="orbCopy">copy values</button></div>
+    <div class="rowf" style="gap:6px"><button class="btn" id="orbPeek">peek: hide menu</button><button class="btn" id="orbCopy">copy values</button><button class="btn" id="orbReset">reset to default</button></div>
     <div class="note" id="orbNote" style="margin-top:4px"></div>
    </div>
   </div>
@@ -143,7 +141,7 @@
     <h2>NEW GAME</h2>
     <div class="sub">Models from: <span id="prov"></span>. Your choices are remembered for next time.</div>
     <fieldset><legend>You</legend>
-      <div class="rowf"><label><input type="radio" name="seat" value="play" checked> Take a seat</label> as <input type="text" id="myName" size="12" maxlength="20" value="milkshake"><img id="myThumb" class="thumb" alt="">
+      <div class="rowf"><label><input type="radio" name="seat" value="play" checked> Take a seat</label> as <input type="text" readonly title="You always play as Milkshake" id="myName" size="12" maxlength="20" value="milkshake"><img id="myThumb" class="thumb" alt="">
         <label><input type="radio" name="seat" value="watch"> Just watch (AI-only game, all roles visible)</label></div>
       <div class="rowf"><label><input type="checkbox" id="disguise" checked> Disguise me</label><span class="note">the AIs are never told a human is playing, and they read your text tidied up</span></div>
     </fieldset>
@@ -253,6 +251,7 @@ function orbInit(){
   const upd = () => { $('orbHv').textContent = OC.h.toFixed(1); $('orbTv').textContent = OC.t.toFixed(1); $('orbSv').textContent = OC.s; };
   for (const [id, k, sk] of [['orbH', 'h', 'orb-h3'], ['orbT', 't', 'orb-t3'], ['orbS', 's', 'orb-s3']]) { const el = $(id); el.value = OC[k]; el.oninput = () => { OC[k] = +el.value; store.set(sk, String(OC[k])); upd(); }; }
   $('orbPeek').onclick = () => { const l = $('lobby'); const hid = l.style.display === 'none'; l.style.display = hid ? '' : 'none'; $('top').style.display = hid ? '' : 'none'; for (const im of document.querySelectorAll('img.thumb')) im.style.display = hid ? '' : 'none'; $('orbPeek').textContent = hid ? 'peek: hide menu' : 'peek: show menu'; };
+  $('orbReset').onclick = () => { const D = { h: 4.6, t: 32, s: 53 }; for (const [id, k, sk] of [['orbH', 'h', 'orb-h3'], ['orbT', 't', 'orb-t3'], ['orbS', 's', 'orb-s3']]) { OC[k] = D[k]; $(id).value = D[k]; store.set(sk, String(D[k])); } upd(); $('orbNote').textContent = 'reset: height 4.6, tilt 32.0, turn 53s'; };
   $('orbCopy').onclick = () => { const t = `height ${OC.h.toFixed(1)}, tilt ${OC.t.toFixed(1)}, turn ${OC.s}s`; try { navigator.clipboard.writeText(t); } catch {} $('orbNote').textContent = 'copied: ' + t; };
   const sync = () => { $('orbBody').classList.toggle('hide', !OC.open); $('orbToggle').textContent = OC.open ? 'hide camera sliders' : 'show camera sliders'; };
   $('orbToggle').onclick = () => { OC.open = !OC.open; store.set('orb-open', OC.open); sync(); };
@@ -351,8 +350,8 @@ function buildLobby(h){
   $('prov').textContent = h.provider;
   const saved = store.get('mafia-setup') || {};
   const d = Object.assign({}, h.defaults, saved.provider === h.provider ? saved.cfg : {});
-  { // the browser remembers your last setup: move seat names saved before the rename onto the new IDs, and drop seats that no longer exist (Z2)
-    const OLD = { 'chatgpt-luna': 'gpt-luna', 'chatgpt-terra': 'gpt-terra', 'gemini-flash': 'gemini-hydrogen', 'gemini-lite': 'mistral-nemo', mistral: 'mistral-small' }, GONE = new Set(['z2']);
+  { // the browser remembers your last setup: move seat names saved before the rename onto the new IDs, and drop seats that no longer exist (Mistral Small)
+    const OLD = { 'chatgpt-luna': 'gpt-luna', 'chatgpt-terra': 'gpt-terra', 'gemini-flash': 'gemini-hydrogen', 'gemini-lite': 'mistral-nemo', mistral: 'mistral-nemo' }, GONE = new Set(['mistral-small']);
     const fix = n => { const k = String(n).toLowerCase(); if (GONE.has(k)) return null; const t = OLD[k] || k; return h.allNames.includes(t) ? t : (h.allNames.includes(n) ? n : (OLD[k] || k === 'milkshake' ? t : n)); };
     d.names = [...new Set((d.names || []).map(fix).filter(Boolean))];
     if (d.modelMap && typeof d.modelMap === 'object') { const mm = {}; for (const [n, m] of Object.entries(d.modelMap)) { const t = fix(n); if (t && !/^lmstudio/i.test(String(m))) mm[t] = m; } d.modelMap = mm; }
@@ -379,7 +378,7 @@ function buildLobby(h){
     row.append(cb, lb, sel); cast.append(row);
   }
   document.querySelector(`input[name=seat][value=${d.human ? 'play' : 'watch'}]`).checked = true;
-  $('myName').value = d.name || 'milkshake';
+  $('myName').value = 'milkshake';
   $('disguise').checked = d.disguise !== false; $('vig').checked = d.vigilante !== false; $('jester').checked = d.jester !== false; $('serial').checked = !!d.serial; $('lover').checked = !!d.lover; $('vigStyle').value = d.vigStyle || 'bold'; $('myRole').value = d.role || 'random';
   (document.querySelector(`input[name=mafia][value="${d.mafia || 0}"]`) || document.querySelector('input[name=mafia][value="0"]')).checked = true;
   $('disc').value = d.discussion || 1.75; $('urgency').value = d.urgency || 'balanced';
@@ -432,7 +431,6 @@ function syncSeatModels(){ // the dropdown on every seat offers whatever is in t
 $('models').addEventListener('input', syncSeatModels);
 $('startBtn').onclick = async () => {
   const cfg = readCfg(); $('err').textContent = '';
-  if (nameClash()) { nameWarn(); return; }
   if (mafiaCheck() && !confirm($('mafWarn').textContent + '\n\nStart anyway?')) return;
   try {
     const r = await fetch('/start', { method: 'POST', body: JSON.stringify(cfg) }); const j = await r.json();
@@ -480,7 +478,10 @@ function onEvent(ev){
     return;
   }
   if (ev.t === 'caughtUp') { if (mode === 'live') VX.mute = false; return; }
-  if (ev.t === 'pace') { const id = ev.id; (mode === 'live' ? vxIdle() : Promise.resolve()).then(() => fetch('/spoken', { method: 'POST', body: JSON.stringify({ id }) }).catch(() => {})); return; } // the game waits for this before the next message
+  if (ev.t === 'pace') { const id = ev.id, n = +ev.n || 0, unspoken = VX.on && mode === 'live' && VX.sayN === VX.paceN; VX.paceN = VX.sayN; // unspoken: no line was queued since the last pace (nothing to wait for), so wait out a reading time instead of letting the game race ahead
+    if (unspoken) console.warn('pace: nothing was queued to be spoken for this line (muted, no voice engine, or the line was not recognised)');
+    if (!VX.on) return; // Voices off in this tab: it must not answer for a tab that is speaking
+    (mode === 'live' ? (unspoken ? new Promise(r => setTimeout(r, Math.min(15000, 1200 + n * 65))) : vxIdle()) : Promise.resolve()).then(() => fetch('/spoken', { method: 'POST', body: JSON.stringify({ id, cid: CID }) }).catch(() => {})); return; } // the game waits for this before the next message
   if (mode !== 'live') return; // looking at a replay: the live game catches up when you come back
   if (ev.t === 'line') { if (view === 'lobby') show('game'); if (ev.kind === 'notes') $('notesL').classList.remove('hide'); addLine(ev.text, ev.kind); }
   else if (ev.t === 'state') { me = ev.me; meAlive = ev.meAlive; known = new Set(ev.players.map(p => p.name)); drawRoster(ev.players); { const mine = ev.players.find(p => p.you); $('role').textContent = mine && mine.role ? 'you: ' + mine.role : ev.me ? '' : 'spectating'; } talking = !!ev.talk; if (ev.over && !ev.talk) gameOver = true; if (view !== 'game') show('game'); else layoutDock(); }
@@ -494,9 +495,10 @@ function onEvent(ev){
   else if (ev.t === 'over') { gameOver = true; talking = false; layoutDock(); }
   else if (ev.t === 'restarting') $('conn').textContent = 'starting a new game…';
 }
+const CID = Math.random().toString(36).slice(2) + Date.now().toString(36); // this tab's id: the game only waits for tabs that have Voices on
 function connect(){
   if (es) es.close();
-  es = new EventSource('/events');
+  es = new EventSource('/events?cid=' + CID);
   es.onopen = () => $('conn').textContent = '● live';
   es.onerror = () => { $('conn').textContent = 'reconnecting…'; es.close(); setTimeout(connect, 900); };
   es.onmessage = e => onEvent(JSON.parse(e.data));
@@ -577,7 +579,7 @@ function getSprite(p){
   let e = T.sprites[p.name]; if (e) return e;
   if (!T.list && location.protocol !== 'file:') return { img: null, ok: false, color: null }; // list not loaded yet (page refresh): don't cache a miss
   e = T.sprites[p.name] = { img: null, ok: false, color: null };
-  // Body colour = the average of the four corners of the sprite. One exception: Milkshake 6.8 always wears #EC7578 (the owner's favourite Among Us colour).
+  // Body colour = the average of the four corners of the sprite. One exception: Milkshake 6.8 always wears #EC7578 (the same as the sprite's background).
   const FIXED = { milkshake: '#ec7578' }[normKey(p.name)];
   if (FIXED) e.color = FIXED;
   const f = spriteFile(p); if (!f) return e;
@@ -715,9 +717,8 @@ function subtitle(){
 let use3d = true, t3state = null, is3d = false; // t3state: null = not tried, true = running, false = failed
 const OC = { h: +store.get('orb-h3') || 4.6, t: store.get('orb-t3') == null ? 32 : +store.get('orb-t3'), s: +store.get('orb-s3') || 53, open: store.get('orb-open') !== false }; // setup-screen camera: height 4.6, tilt 32 deg, one turn per 53 s
 const t3api = { get orbit() { return view === 'lobby'; }, get orbitH() { return OC.h; }, get orbitTilt() { return OC.t; }, get orbitSec() { return OC.s; }, isSpeaking, getSprite, colorOf, initials: p => hd(p.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() };
-let camFollow = store.get('mafia-cam') !== 'wide';
-function camLabel(){ skinLabel(); bodyLabel(); const b = $('camBtn'); b.textContent = camFollow ? 'Cam: follow speaker' : 'Cam: wide (default)'; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); if (window.Town3D) Town3D.follow = camFollow; }
-$('camBtn').onclick = () => { camFollow = !camFollow; store.set('mafia-cam', camFollow ? 'follow' : 'wide'); camLabel(); };
+let camFollow = true; // the camera always follows whoever is speaking
+function camLabel(){ skinLabel(); bodyLabel(); if (window.Town3D) Town3D.follow = camFollow; }
 
 function fsInfo(){ $('fsInfo').textContent = [$('phase').textContent, $('role').textContent].filter(Boolean).join('  ·  '); }
 function focusOn(){ document.body.classList.add('focus'); fsInfo(); try { document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {} }
@@ -730,7 +731,7 @@ if (!document.documentElement.requestFullscreen) $('fsBtn').classList.add('hide'
 function t3Label(){ camLabel(); const b = $('t3Btn'); if (!window.Town3D || t3state === false) { b.textContent = 'Town: flat'; b.disabled = true; b.title = '3D is not available here (three.min.js / town3d.js missing, or no WebGL)'; } else b.textContent = use3d ? 'Town: 3D' : 'Town: flat'; }
 // ---- Minecraft skin for your own player (3D town only). skin.png + skin.json live next to the game, so clearing the browser loses nothing ----
 var SKIN = { on: false, img: null, ver: 0, has: false }; t3api.skin = SKIN;
-function skinLabel(){ if (!SKIN) return; const show = !!(window.Town3D && t3state !== false && use3d && location.protocol !== 'file:'); const b = $('skinBtn'); b.textContent = !SKIN.has ? 'Skin: none' : SKIN.on ? 'Skin: on (Minecraft body)' : 'Skin: off (AI body)'; b.classList.toggle('hide', !show); $('skinUp').classList.toggle('hide', !show); $('skinUp').textContent = SKIN.has ? 'Change skin' : 'Upload skin'; }
+function skinLabel(){ if (!SKIN) return; const show = !!(window.Town3D && t3state !== false && use3d && location.protocol !== 'file:'); const b = $('skinBtn'); b.textContent = !SKIN.has ? 'Skin: none' : SKIN.on ? 'Skin: on' : 'Skin: off'; b.classList.toggle('hide', !show); $('skinUp').classList.toggle('hide', !show); $('skinUp').textContent = SKIN.has ? 'Change skin' : 'Upload skin'; }
 async function skinLoad(){
   try {
     const i = await (await fetch('/skininfo')).json(); SKIN.has = !!i.has; SKIN.on = i.on !== false;
@@ -760,9 +761,8 @@ async function aiSkinsLoad(){
 }
 t3api.aiSkin = p => AISK[normN(p.name)] || null;
 const TSTYLES = [['scifi', 'Sci-fi'], ['classic', 'Classic']];
-var TSTYLE = (TSTYLES.find(b => b[0] === store.get('mafia-townstyle')) || TSTYLES[0])[0]; t3api.townStyle = TSTYLE; t3api.isSpeaking = isSpeaking;
-function townStyleLabel(){ const b = $('townStyleBtn'); b.textContent = 'Town style: ' + TSTYLES.find(x => x[0] === TSTYLE)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.townStyle = TSTYLE; }
-$('townStyleBtn').onclick = () => { TSTYLE = TSTYLES[(TSTYLES.findIndex(b => b[0] === TSTYLE) + 1) % TSTYLES.length][0]; store.set('mafia-townstyle', TSTYLE); townStyleLabel(); };
+var TSTYLE = 'scifi'; // the sci-fi town is the only town style t3api.townStyle = TSTYLE; t3api.isSpeaking = isSpeaking;
+function townStyleLabel(){ t3api.townStyle = TSTYLE; }
 function bodyLabel(){ townStyleLabel(); const b = $('bodyBtn'); b.textContent = 'Bodies: ' + BODIES.find(x => x[0] === BODY)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.bodies = BODY; }
 $('bodyBtn').onclick = () => { BODY = BODIES[(BODIES.findIndex(b => b[0] === BODY) + 1) % BODIES.length][0]; store.set('mafia-bodies', BODY); if (BODY === 'minecraft') aiSkinsLoad(); bodyLabel(); };
 if (BODY === 'minecraft') aiSkinsLoad();
@@ -797,7 +797,7 @@ function townFrame(){
   requestAnimationFrame(townFrame);
   if (view === 'lobby') { // the cast you ticked stands in a ring; the camera turns in the middle
     const ids = seatBoxes().filter(c => c.checked).map(c => c.dataset.name); if (playing()) ids.push($('myName').value.trim() || 'milkshake');
-    if (ids.join('|') !== T.players.map(p => p.name).join('|')) { T.players = ids.map(n => ({ name: n, alive: true, you: false })); T.speaker = T.target = null; }
+    if (ids.join('|') !== T.players.map(p => p.name).join('|')) { T.players = ids.map((n, i) => ({ name: n, alive: true, you: playing() && i === ids.length - 1 })); T.speaker = T.target = null; }
     T.over = null; T.votes = {}; T.text = ''; T.talk = false;
   } else if (view !== 'game' || document.body.classList.contains('logview')) return;
   const wr = $('townWrap').getBoundingClientRect(); if (wr.width < 10 || wr.height < 10) return;
@@ -828,9 +828,7 @@ function decorateLobby(){
 // view switch
 function applyView(){ const logv = store.get('mafia-view') === 'log'; document.body.classList.toggle('logview', logv); $('viewBtn').textContent = logv ? 'Town view' : 'Log view'; }
 $('viewBtn').onclick = () => { store.set('mafia-view', document.body.classList.contains('logview') ? 'town' : 'log'); applyView(); };
-const nameClash = () => { const k = normKey($('myName').value); if (!k || !playing()) return false; return [...Object.keys(DISP), ...Object.values(DISP), ...Object.values(ACT)].some(w => normKey(w) === k) || ['all','none','nobody','everyone','you','human','mafia','town','village','narrator','system','game'].includes(k); };
-const nameWarn = () => { const bad = nameClash(); $('myName').style.outline = bad ? '2px solid #e55' : ''; $('err').textContent = bad ? 'That name belongs to an AI seat. Pick a different name for yourself.' : ($('err').textContent.startsWith('That name belongs') ? '' : $('err').textContent); };
-$('myName').addEventListener('input', () => { decorateLobby(); nameWarn(); });
+$('myName').addEventListener('input', () => { decorateLobby(); });
 for (const r of document.querySelectorAll('input[name=mafia]')) r.addEventListener('change', () => mafiaCheck());
 for (const r of document.querySelectorAll('input[name=seat]')) r.addEventListener('change', () => { mafiaCheck(); $('roleRow').style.display = playing() ? '' : 'none'; });
 $('roleRow').style.display = playing() ? '' : 'none';
@@ -858,14 +856,14 @@ function vxPick(name){
 }
 function say(name, text, mafia){
   if (!VX.on || VX.mute || !window.speechSynthesis) return; // VX.mute: history after a refresh and "show all" in a replay are never read aloud
-  VX.q.push({ name, text: spoken(text.replace(/[*_`#]/g, '')), mafia }); vxNext();
+  VX.sayN = (VX.sayN || 0) + 1; VX.q.push({ name, text: spoken(text.replace(/[*_`#]/g, '')), mafia }); vxNext();
 }
 function vxIdle(){ // resolves once everything queued has been spoken (straight away when Voices are off)
   if (!VX.on || (!VX.busy && !VX.q.length)) return Promise.resolve();
   return new Promise(res => VX.waiters.push(res));
 }
 function vxDrain(){ if (!VX.busy && !VX.q.length) { const w = VX.waiters; VX.waiters = []; w.forEach(f => f()); } }
-function vxTell(){ if (location.protocol !== 'file:') fetch('/voice', { method: 'POST', body: JSON.stringify({ on: VX.on }) }).catch(() => {}); }
+function vxTell(){ if (location.protocol !== 'file:') fetch('/voice', { method: 'POST', body: JSON.stringify({ on: VX.on, cid: CID }) }).catch(() => {}); }
 function vxNext(){
   if (VX.busy) return; if (!VX.q.length) return vxDrain(); const it = VX.q.shift(), o = vxPick(it.name);
   const u = new SpeechSynthesisUtterance(it.text); if (o.v) u.voice = o.v; u.pitch = it.mafia ? Math.max(0.5, o.pitch - 0.2) : o.pitch; u.rate = o.rate; u.volume = it.mafia ? 0.7 : 1;
@@ -951,7 +949,7 @@ $('vcAll').onclick = () => { try { speechSynthesis.cancel(); } catch {} const q 
 vcLoadFile();
 if (!window.speechSynthesis) { $('voiceBtn').classList.add('hide'); $('vcfgBtn').classList.add('hide'); } else { vxLoad(); speechSynthesis.onvoiceschanged = vxLoad; }
 $('voiceBtn').onclick = () => vxSet(!VX.on);
-if (store.get('mafia-voices') === '1') { $('voiceBtn').textContent = 'Voices: click to enable'; $('voiceBtn').onclick = () => (vxSet(true), $("voiceBtn").onclick = () => vxSet(!VX.on)); }
+if (store.get('mafia-voices') !== '0') vxSet(true); // Voices are on by default (your last choice of off is remembered). Speech starts after your first click on the page, which the browser requires.
 
 // ---------- memory & therapy (memories are read-only for you: the AI decides what to keep) ----------
 const MEMV = { seats: [], sel: null, limit: 19, busy: false };
