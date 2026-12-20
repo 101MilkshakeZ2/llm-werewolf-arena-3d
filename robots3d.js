@@ -70,16 +70,37 @@
       shellFlat: new T.MeshStandardMaterial({ roughness: 0.5, metalness: 0.08, flatShading: true }), // the player colour on the crisp, faceted models
       trim: new T.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.5 }),              // off-white, works with any colour
       dark: new T.MeshStandardMaterial({ color: 0x1c1f26, roughness: 0.35, metalness: 0.2 }), // screens, visors, legs
-      glow: new T.MeshBasicMaterial({ color: 0xffffff }),                                 // eyes and antenna tips
+      glow: new T.MeshBasicMaterial({ color: 0xffffff }),
+      model: (() => { // models with painted colours: "tint" 0..1 per vertex says how much of the player colour is mixed in (white plastic = 1, red trim and black joints = 0), so the colours blend smoothly instead of in hard patches
+        const mat = new T.MeshStandardMaterial({ roughness: 0.5, metalness: 0.1, vertexColors: true }); mat.userData.player = new T.Color(0xffffff);
+        mat.onBeforeCompile = (sh) => {
+          sh.uniforms.uPlayer = { value: mat.userData.player };
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float tint;\nvarying float vTint;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = tint;');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTint;\nuniform vec3 uPlayer;').replace('#include <color_fragment>', '#ifdef USE_COLOR\n diffuseColor.rgb = vColor.rgb * mix(vec3(1.0), uPlayer, vTint);\n#endif');
+        };
+        return mat;
+      })(),
+      acc: new T.MeshStandardMaterial({ roughness: 0.45, metalness: 0.15, vertexColors: true }),  // fixed-colour parts of a model (red trim, black joints): not tinted by the player colour
+      visorM: new T.MeshBasicMaterial({ toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),   // the screen of Robot 4: one fixed colour, set from VISOR_COLOUR
+      eyesP: new T.MeshStandardMaterial({ roughness: 0.4, metalness: 0.0 }),   // raised eyes + mouth: lit like the body, with a little glow; colour = player colour or the seat's eye colour
+      mouthP: new T.MeshStandardMaterial({ roughness: 0.4, metalness: 0.0 }),   // the mouth: its own colour (look.mouth), or the eyes' colour
+      eyesVC: new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),               // glowing eyes with their own colours
+                                 // eyes and antenna tips
       halo: new T.MeshBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false }),
       logo: new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, alphaTest: 0.5 }),      // logos keep their real colours, day and night
       logoRound: new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, alphaTest: 0.5 }), // (alphaTest: the rounded corners are see-through)
     };
     m.setColor = (hex) => {
       const c = new T.Color(hex);
-      m.shell.color.copy(c); m.shellFlat.color.copy(c);
+      m.shell.color.copy(c); m.shellFlat.color.copy(c); m.eyesP.color.copy(m.eyesOverride || c); m.eyesP.emissive.copy(m.eyesP.color).multiplyScalar(0.3); m.playerC = c; m.applyMouth(); m.model.userData.player.copy(c);
       m.shade.color.copy(c).multiplyScalar(0.55);
       m.halo.color.copy(c).lerp(new T.Color(0xffffff), 0.35);
+    };
+    m.mouthMode = 'eyes';
+    m.applyMouth = () => {   // mouth colour: a #rrggbb, "player", or "eyes" (= same as the eyes)
+      const md = m.mouthMode; let col = m.eyesP.color;
+      if (md === 'player') col = m.playerC || col; else if (md && md !== 'eyes') col = new T.Color().setRGB.apply(new T.Color(), toLin(md));
+      m.mouthP.color.copy(col); m.mouthP.emissive.copy(col).multiplyScalar(0.3);
     };
     m.setColor(color || '#e9786f');
     return m;
@@ -266,9 +287,16 @@
   const ASTRO_MM = 81.8, ASTRO_NECK = [-2, 56, 2]; // the head is modelled 2 mm off-centre; turning it about this point keeps it on the shoulders
   let astroLoad = null;
   function jsonGeo(p, pivot) {
+    if (p.parts) { // several pieces: parts[0] = body (+ legs), then one per arm (pivot = where the arm turns), then optionally one with "head": true (its pivot is the neck; the town turns and nods it; its own "eyes" ride with it); each piece has a player-coloured "shell" and a fixed-colour "acc"
+      const h = new T.BufferGeometry(); h.userData.shared = true; h.userData.badge = p.badge; if (p.eyes) h.userData.eyes = jsonGeo(p.eyes);
+      h.userData.parts = p.parts.map(q => ({ pivot: q.pivot, head: !!q.head, hEyes: q.eyes && q.eyes.f && q.eyes.f.length ? jsonGeo(q.eyes) : null, eyesTint: !!q.eyesTint, hMouth: q.mouth && q.mouth.f && q.mouth.f.length ? jsonGeo(q.mouth) : null, hFill: q.fill && q.fill.f && q.fill.f.length ? jsonGeo(q.fill) : null, hVisor: q.visor && q.visor.f && q.visor.f.length ? jsonGeo(q.visor) : null, shell: q.shell.f.length ? jsonGeo(q.shell) : null, acc: q.acc.f.length ? jsonGeo(q.acc) : null }));
+      return h;
+    }
     const pos = new Float32Array(p.v.length); pivot = pivot || [0, 0, 0];
     for (let i = 0; i < pos.length; i++) pos[i] = p.v[i] - pivot[i % 3];
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(p.f); g.computeVertexNormals(); g.userData.shared = true; return g;
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(p.f); g.computeVertexNormals(); g.userData.shared = true; if (p.t) g.setAttribute('tint', new T.BufferAttribute(Float32Array.from(p.t, x => x / 255), 1));
+    if (p.c) { g.setAttribute('color', new T.BufferAttribute(Float32Array.from(p.c, x => x / 255), 3)); g.userData.coloured = true; } // "c": one rgb (0-255) per vertex; it is multiplied by the player colour, so the light grey parts take the player colour and black stays black
+ if (p.badge) g.userData.badge = p.badge; if (p.eyes) g.userData.eyes = jsonGeo(p.eyes); if (p.arms) g.userData.arms = p.arms.map(a => ({ geo: jsonGeo(a), pivot: a.pivot })); return g; // "arms": two separate meshes with their own shoulder pivot, so the arms can swing
   }
   function loadAstro() {
     if (!astroLoad) astroLoad = fetch(modelBase + 'astro.json?v=2').then(r => { if (!r.ok) throw new Error('astro model: HTTP ' + r.status); return r.json(); }).then(d => ({ shell: jsonGeo(d.shell), head: jsonGeo(d.head, ASTRO_NECK), face: jsonGeo(d.face, ASTRO_NECK), eyes: jsonGeo(d.eyes, ASTRO_NECK) }));
@@ -294,19 +322,40 @@
   }
 
   // ---------- any single-piece model from bodies/<file>.json (normalised to height 1): kind "model:<file>.json" ----------
-  const modelLoads = {};
+  // ---- Robot 4 looks: screen colour + eye colour per seat, from bodies/robot4-looks.json (edit it, refresh) ----
+  // { "default": {"visor":"#14780e"}, "chatgpt": {"visor":"#101010", "eyes":"#10a37f"} }   eyes missing or "player" = the player's own colour
+  let LOOKS = {}, looksVer = 0;
+  const looksReady = (typeof fetch === 'function') ? fetch('/robot4-looks', { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(j => { LOOKS = j || {}; looksVer++; }) : Promise.resolve();
+  const toLin = hex => { const h = parseInt(String(hex).replace('#', ''), 16), f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return [f(h >> 16 & 255), f(h >> 8 & 255), f(h & 255)]; };
+  const lookFor = key => Object.assign({ visor: '#14780e' }, LOOKS.default || {}, LOOKS[String(key || '').toLowerCase()] || {});
+  const visorMat = M => M.visorM;   // the colour itself is applied by applyLook
+  function applyLook(M, key) {
+    const L = lookFor(key); M.visorM.color.setRGB.apply(M.visorM.color, toLin(L.visor || '#14780e'));
+    M.eyesOverride = (L.eyes && L.eyes !== 'player') ? new T.Color().setRGB.apply(new T.Color(), toLin(L.eyes)) : null;
+    if (M.eyesOverride) M.eyesP.color.copy(M.eyesOverride); else if (M.playerC) M.eyesP.color.copy(M.playerC);
+    M.eyesP.emissive.copy(M.eyesP.color).multiplyScalar(0.3);
+    M.mouthMode = L.mouth || 'eyes'; M.applyMouth();
+  }
+  const modelLoads = {}, MODEL_V = 6; // bump MODEL_V when a bodies/*.json changes: the server lets browsers keep these files for an hour
   function loadModel(file) {
-    return modelLoads[file] || (modelLoads[file] = fetch('/bodies/' + file).then(r => { if (!r.ok) throw new Error('model ' + file + ': HTTP ' + r.status); return r.json(); }).then(d => jsonGeo(d)));
+    return modelLoads[file] || (modelLoads[file] = fetch('/bodies/' + file + '?v=' + MODEL_V, { cache: 'reload' }).then(r => { if (!r.ok) throw new Error('model ' + file + ': HTTP ' + r.status); return r.json(); }).then(d => jsonGeo(d)));
   }
   function buildModel(file) {
     return function (root, M) {
       const r = {}; const body = group(root, 0, 0, 0); r.body = body;
-      const neck = group(body, 0, 0.8, 0); r.neck = neck; r.arms = [group(body, -0.15, 0.6, 0), group(body, 0.15, 0.6, 0)];
+      const neck = group(body, 0, 0.8, 0); r.neck = neck; r.arms = [group(body, -0.15, 0.6, 0), group(body, 0.15, 0.6, 0)]; let hasHead = false; // hasHead: the model has its own head piece, so the neck turns it (the town drives neck.rotation) and the body sways less
       loadModel(file).then(g => {
-        const m = mesh(body, g, M.shellFlat, 0, 0, 0); m.scale.setScalar(BUILT_HEIGHT);
+        if (g.userData.coloured) { M.shellFlat.vertexColors = true; M.shellFlat.flatShading = false; M.shellFlat.needsUpdate = true; }
+        const S = BUILT_HEIGHT;
+        if (g.userData.parts) {
+          g.userData.parts.forEach((q, i) => { const tgt = q.head ? neck : (i === 0 ? body : r.arms[i - 1]); if (!tgt) return; if (q.head) hasHead = true; if (q.pivot) tgt.position.set(q.pivot[0] * S, q.pivot[1] * S, q.pivot[2] * S); if (q.hVisor) mesh(tgt, q.hVisor, visorMat(M), 0, 0, 0, false).scale.setScalar(S); if (q.hFill) mesh(tgt, q.hFill, M.shell, 0, 0, 0, false).scale.setScalar(S); /* "fill": the inside of the eyes, in the body colour */ /* visor: flat screen in one fixed colour, unlit */ if (q.hMouth) mesh(tgt, q.hMouth, q.eyesTint ? M.mouthP : M.eyesP, 0, 0, 0, false).scale.setScalar(S);
+      if (q.hEyes) mesh(tgt, q.hEyes, q.eyesTint ? M.eyesP : q.hEyes.userData.coloured ? M.eyesVC : M.glow, 0, 0, 0, false).scale.setScalar(S); if (q.shell) mesh(tgt, q.shell, q.shell.getAttribute('tint') ? M.model : M.shellFlat, 0, 0, 0).scale.setScalar(S); if (q.acc) mesh(tgt, q.acc, M.acc, 0, 0, 0).scale.setScalar(S); });
+        } else mesh(body, g, M.shellFlat, 0, 0, 0).scale.setScalar(S);
+        if (g.userData.eyes) mesh(body, g.userData.eyes, g.userData.eyes.userData.coloured ? M.eyesVC : M.glow, 0, 0, 0, false).scale.setScalar(S); // glowing eyes (own mesh so they stay white whatever the player colour is)
+        (g.userData.arms || []).forEach((a, i) => { const piv = r.arms[i]; if (!piv) return; piv.position.set(a.pivot[0] * BUILT_HEIGHT, a.pivot[1] * BUILT_HEIGHT, a.pivot[2] * BUILT_HEIGHT); mesh(piv, a.geo, M.shellFlat, 0, 0, 0).scale.setScalar(BUILT_HEIGHT); }); // articulated arms: [0] = the one on the -x side, like every other body
         // round logo badge on the chest (front = +z): sits on the model's surface at chest height
-        const d = 0.15, cy = 0.47, P = g.attributes.position; let zf = -1;
-        for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i)) < d / 2 && Math.abs(P.getY(i) - cy) < d / 2 && P.getZ(i) > zf) zf = P.getZ(i);
+        const bd = g.userData.badge || {}, d = bd.d || 0.15, cy = bd.cy || 0.47, P = g.attributes.position; let zf = bd.z || -1; // a model file may say where its chest badge goes: "badge": { "cy": height fraction, "d": width fraction }
+        if (P) for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i)) < d / 2 && Math.abs(P.getY(i) - cy) < d / 2 && P.getZ(i) > zf) zf = P.getZ(i);
         if (zf > 0) {
           const S = BUILT_HEIGHT, z = (zf + 0.012) * S, dd = d * S, y = cy * S;
           const puck = mesh(body, new T.CylinderGeometry(dd / 2, dd / 2, 0.05, 32), M.dark, 0, y, z - 0.025 + 0.004); puck.rotation.x = Math.PI / 2;
@@ -314,11 +363,11 @@
           logoPlane(body, dd * 0.92, M.logoRound, 0, y, z + 0.012, false, true);
         }
       }).catch(e => console.warn(e.message));
-      r.update = (t, speaking, ph) => { body.position.y = Math.abs(Math.sin(t * 2 + ph)) * 0.02; neck.rotation.y = 0; body.rotation.y = Math.sin(t * 0.7 + ph) * 0.12; body.rotation.z = speaking ? Math.sin(t * 9) * 0.03 : 0; };
+      r.update = (t, speaking, ph) => { body.position.y = Math.abs(Math.sin(t * 2 + ph)) * 0.02; if (!hasHead) neck.rotation.y = 0; body.rotation.y = Math.sin(t * 0.7 + ph) * (hasHead ? 0.04 : 0.12); body.rotation.z = speaking ? Math.sin(t * 9) * 0.03 : 0; };
       return r;
     };
   }
-  const preload = (kind) => kind === 'astro' ? loadAstro() : kind.indexOf('model:') === 0 ? loadModel(kind.slice(6)) : Promise.resolve();
+  const preload = (kind) => kind === 'astro' ? loadAstro() : kind.indexOf('model:') === 0 ? Promise.all([loadModel(kind.slice(6)), looksReady]).then(r => r[0]) : Promise.resolve();
 
   const KINDS = {
     screenie: { label: 'Screenie', blurb: 'TV head. The logo is the face, on the screen front and back.', build: buildScreenie },
@@ -339,6 +388,7 @@
     const api = {
       kind, group: g, root, materials: M, arms: parts.arms, neck: parts.neck, parts,
       setColor: (hex) => M.setColor(hex),
+      setLook: (key) => applyLook(M, key),   // Robot 4: per-seat screen + eye colours (see robot4-looks.json)
       setLogo: (tex) => {
         for (const m of [M.logo, M.logoRound]) { m.map = tex; m.needsUpdate = true; }
       },
@@ -360,5 +410,5 @@
 
   // where the model files are (relative to the page); call before the first model robot is built
   const setModelBase = (base) => { modelBase = base.replace(/\/?$/, '/'); };
-  window.Robots = { KINDS, build, logoTexture, BUILT_HEIGHT, setModelBase, preload };
+  window.Robots = { KINDS, build, logoTexture, BUILT_HEIGHT, setModelBase, preload, looksVer: () => looksVer, getLooks: () => LOOKS, setLooks: (j) => { LOOKS = j || {}; looksVer++; } };
 })();

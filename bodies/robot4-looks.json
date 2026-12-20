@@ -1,0 +1,95 @@
+{
+  "_example_grok": {
+    "visor": "#e8a020",
+    "eyes": "#ffffff"
+  },
+  "_example_deepseek": {
+    "visor": "#101018",
+    "eyes": "#33ddff"
+  },
+  "default": {
+    "visor": "#585858",
+    "eyes": "#14780e",
+    "mouth": "#e08741"
+  },
+  "chatgpt": {
+    "visor": "#424242",
+    "eyes": "#e9f7ff",
+    "mouth": "#8495c0"
+  },
+  "claude": {
+    "visor": "#424242",
+    "eyes": "#80582d",
+    "mouth": "#5e2615"
+  },
+  "deepseek": {
+    "visor": "#424242",
+    "eyes": "#44fff7",
+    "mouth": "#24a9bf"
+  },
+  "gemma": {
+    "visor": "#424242",
+    "eyes": "#1d3ce9",
+    "mouth": "#09158e"
+  },
+  "glm": {
+    "visor": "#424242",
+    "eyes": "#d71e22",
+    "mouth": "#7a0838"
+  },
+  "grok": {
+    "visor": "#424242",
+    "eyes": "#4a565e",
+    "mouth": "#1e1f26"
+  },
+  "kimi": {
+    "visor": "#424242",
+    "eyes": "#1b913e",
+    "mouth": "#0a4d2e"
+  },
+  "milkshake": {
+    "visor": "#424242",
+    "eyes": "#24a9bf",
+    "mouth": "#1d3ce9"
+  },
+  "mimo": {
+    "visor": "#424242",
+    "eyes": "#ff8d1c",
+    "mouth": "#b43e15"
+  },
+  "minimax": {
+    "visor": "#424242",
+    "eyes": "#6c2b3d",
+    "mouth": "#410f1a"
+  },
+  "mistral": {
+    "visor": "#424242",
+    "eyes": "#ffff67",
+    "mouth": "#c38822"
+  },
+  "muse": {
+    "visor": "#424242",
+    "eyes": "#ff63d4",
+    "mouth": "#ac2bae"
+  },
+  "nemotron": {
+    "visor": "#424242",
+    "eyes": "#8397a7",
+    "mouth": "#465664"
+  },
+  "qwen": {
+    "visor": "#424242",
+    "eyes": "#783dd2",
+    "mouth": "#3b177c"
+  },
+  "tencent": {
+    "visor": "#424242",
+    "eyes": "#c080e9",
+    "mouth": "#783dd2"
+  },
+  "z2": {
+    "visor": "#424242",
+    "eyes": "#ec7578",
+    "mouth": "#b44362"
+  }
+}

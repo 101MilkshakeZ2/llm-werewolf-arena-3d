@@ -155,19 +155,19 @@
   }
   // ---------- robot bodies (robots3d.js): the "gizmo" style. The model file loads once; until it has loaded
   // (or if it can't, e.g. when the page is opened as a file), players keep the default AI body. ----------
-  const ROBOT_STYLES = {}; // body style -> robot design in robots3d.js
+  const ROBOT_STYLES = { astronaut: 'astro', robot4: 'model:robot4.json' }; // body style -> robot design in robots3d.js
   const robotState = {}; // kind -> 'loading' | 'ready' | 'failed'
   function robotReady(kind) {
     if (!window.Robots || !kind) return false;
     if (!robotState[kind]) { robotState[kind] = 'loading'; Robots.preload(kind).then(() => { robotState[kind] = 'ready'; }, err => { robotState[kind] = 'failed'; console.warn('Robot body unavailable, using the default body:', err.message); }); }
     return robotState[kind] === 'ready';
   }
-  // "Robots" style: everyone, you included, is the astronaut.
+  // "Robot" style: everyone, you included, is the robot model (bodies/robot.json). "Astronaut": the Astro design in robots3d.js. More models: drop a .json in bodies/ and add a style here.
   function robotKindFor(p, h) {
-    return h.bodies === 'robots' ? 'astro' : (ROBOT_STYLES[h.bodies] || null);
+    return ROBOT_STYLES[h.bodies] || null;
   }
   function setRobot(f, kind, p, h, e, hex) { // kind = robot design to show, or null for none
-    if (f.robot && (!kind || f.robot.kind !== kind)) { f.body.remove(f.robot.group); f.robot.dispose(); f.robot = null; f.robotCol = f.robotLogo = ''; }
+    if (f.robot && (!kind || f.robot.kind !== kind)) { f.body.remove(f.robot.group); f.robot.dispose(); f.robot = null; f.robotCol = f.robotLogo = f.robotLook = ''; }
     if (!kind) return;
     if (!f.robot) {
       f.robot = Robots.build(kind, { height: 3.15 * U * TALL, color: hex, phase: f.ph });
@@ -176,6 +176,10 @@
       f.body.add(f.robot.group);
     }
     if (f.robotCol !== hex) { f.robotCol = hex; f.robot.setColor(hex); }
+    { // Robot 4 looks: keyed by the seat's sprite file name (e.g. "chatgpt"), else the player name; see bodies/robot4-looks.json
+      const sk = (e.img && e.img.src ? decodeURIComponent(e.img.src.split('/').pop().replace(/\.[^.]+$/, '')) : p.name).toLowerCase(), lk = sk + '|' + (Robots.looksVer ? Robots.looksVer() : 0);
+      if (f.robotLook !== lk && f.robot.setLook) { f.robotLook = lk; f.robot.setLook(sk); }
+    }
     const useImg = e.ok && e.img && !IS_FILE, key = useImg ? e.img.src : 'init:' + h.initials(p);
     if (f.robotLogo !== key) { f.robotLogo = key; f.robot.setLogoSource(useImg ? e.img : h.initials(p), { bg: hex }); }
   }
@@ -432,6 +436,17 @@
     add(g, new THREE.Mesh(new THREE.SphereGeometry(R, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6fe8ff, transparent: true, opacity: 0.035, side: THREE.BackSide, depthWrite: false, fog: false })), 0, 0, 0, false);
     const planet = add(g, new THREE.Mesh(new THREE.SphereGeometry(30, 32, 20), new THREE.MeshBasicMaterial({ map: texPlanet(), fog: false, toneMapped: false })), -105, 70, -170, false);
     const pr = add(g, new THREE.Mesh(new THREE.RingGeometry(40, 58, 64), new THREE.MeshBasicMaterial({ color: 0xd9b6ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, fog: false, depthWrite: false })), -105, 70, -170, false); pr.rotation.x = 1.25; pr.rotation.y = 0.3; void planet;
+    // small versions of the five night buildings, standing around the ring (each in its room's colour)
+    const mini = (deg, r, col, body, kind) => {
+      const m = new THREE.Group(), a = deg * Math.PI / 180; m.position.set(Math.sin(a) * r, 0, Math.cos(a) * r); m.rotation.y = a + Math.PI; g.add(m);
+      const nm = c => new THREE.MeshBasicMaterial({ color: c }), bm = std(body, { roughness: 0.45, metalness: 0.5 });
+      if (kind === 'mafia') { box(m, 3.4, 1.4, 2.6, bm, 0, 0.7, 0); box(m, 1.2, 1.0, 0.12, dark, 0, 0.5, 1.33); box(m, 1.0, 0.04, 0.05, nm(col), 0, 1.0, 1.4, false); box(m, 3.5, 0.08, 2.7, nm(col), 0, 1.42, 0, false); box(m, 3.3, 0.12, 2.5, bm, 0, 1.5, 0); }
+      if (kind === 'doctor') { box(m, 3.2, 2.0, 2.6, std(0xdfe8ec, { roughness: 0.4, metalness: 0.2 }), 0, 1.0, 0); box(m, 3.3, 0.1, 2.7, nm(col), 0, 2.05, 0, false); box(m, 0.18, 0.7, 0.05, nm(0x3cff9a), 0, 1.3, 1.31, false); box(m, 0.7, 0.18, 0.05, nm(0x3cff9a), 0, 1.3, 1.31, false); box(m, 0.9, 1.0, 0.1, dark, 0, 0.5, 1.31); }
+      if (kind === 'sheriff') { box(m, 3.2, 2.2, 2.6, bm, 0, 1.1, 0); box(m, 3.3, 0.12, 2.7, nm(col), 0, 2.25, 0, false); const st = add(m, new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.05, 5), nm(col)), 0, 1.5, 1.31, false); st.rotation.x = Math.PI / 2; box(m, 1.0, 1.0, 0.1, dark, 0, 0.5, 1.31); }
+      if (kind === 'vigilante') { box(m, 3.0, 2.8, 2.4, bm, 0, 1.4, 0); box(m, 3.1, 0.1, 2.5, nm(col), 0, 2.85, 0, false); box(m, 0.9, 0.5, 0.9, std(0x2c2f48), 0.8, 3.1, 0); cyl(m, 0.03, 0.03, 1.4, 5, bm, -1.0, 3.5, 0); ball(m, 0.07, nm(0xff3b30), -1.0, 4.2, 0, false); box(m, 2.4, 0.06, 0.05, nm(col), 0, 1.6, 1.21, false); }
+      if (kind === 'serial') { box(m, 3.2, 1.2, 2.8, std(0x1c2a20, { roughness: 0.6, metalness: 0.4 }), 0, 0.6, 0); box(m, 1.0, 1.0, 0.1, dark, 0, 0.5, 1.41); box(m, 0.8, 0.04, 0.05, nm(col), 0, 1.05, 1.46, false); cyl(m, 0.3, 0.3, 1.0, 10, new THREE.MeshStandardMaterial({ color: 0x4dff6a, emissive: 0x2aff4a, emissiveIntensity: 0.6, transparent: true, opacity: 0.6 }), 1.0, 1.7, 0, false); box(m, 3.3, 0.08, 2.9, nm(col), 0, 1.22, 0, false); }
+    };
+    mini(45, 19, 0xff2f45, 0x2a2026, 'mafia'); mini(140, 19, 0x38e8ff, 0xdfe8ec, 'doctor'); mini(220, 19, 0xffb23c, 0x1d2640, 'sheriff'); mini(300, 19, 0xff3fd0, 0x26243c, 'vigilante'); mini(335, 19, 0x6dff4a, 0x1c2a20, 'serial');
     return g;
   }
   function sciFiLight(n, now) {
@@ -460,120 +475,125 @@
     add(g, new THREE.Mesh(new THREE.PlaneGeometry(size, size), m), 0, 0, 0.005, false);
     p.add(g); g.userData.m = m; return g;
   }
-  function buildBunker() {
-    const g = room(15, 8, 4.2, std(0xffffff, { map: texConcrete('#4a4346'), flatShading: false }), std(0xffffff, { map: texBrick('#5a2a2c', '#2a1a1c'), flatShading: false }), std(0x1c1416));
-    const metal = std(0x3a3d44, { roughness: 0.5, metalness: 0.4 }), wood = std(0x4a3226), dark = std(0x1a1516);
-    cyl(g, 1.45, 1.45, 0.1, 22, wood, 0, 0.98, -0.4); cyl(g, 0.16, 0.5, 0.95, 10, dark, 0, 0.48, -0.4);
-    const map = add(g, new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.1), new THREE.MeshStandardMaterial({ map: texMap(), roughness: 1 })), 0.1, 1.04, -0.35, false); map.rotation.x = -Math.PI / 2; map.rotation.z = 0.2;
-    cyl(g, 0.07, 0.07, 0.22, 8, std(0x2f6b3a), -0.7, 1.14, -0.1); cyl(g, 0.05, 0.05, 0.1, 8, std(0xd8d0c0), 0.8, 1.08, -0.9);
-    cyl(g, 0.015, 0.015, 0.7, 4, dark, 0, 3.85, -0.4, false); add(g, new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.35, 14, 1, true), new THREE.MeshStandardMaterial({ color: 0x2a2224, side: THREE.DoubleSide, roughness: 0.6 })), 0, 3.45, -0.4, false);
-    ball(g, 0.12, new THREE.MeshBasicMaterial({ color: 0xffb199 }), 0, 3.32, -0.4, false);
-    const L = new THREE.PointLight(0xff4a38, 60, 18, 1.6); L.position.set(0, 3.15, -0.4); L.castShadow = true; L.shadow.mapSize.set(512, 512); L.shadow.bias = -0.004; g.add(L);
-    const L2 = new THREE.PointLight(0xffd2b8, 26, 18, 1.6); L2.position.set(0, 2.6, 5.5); g.add(L2);
-    for (const z of [-3, 1.6]) { const pipe = cyl(g, 0.12, 0.12, 15, 8, metal, 0, 3.8, z); pipe.rotation.z = Math.PI / 2; }
-    cyl(g, 0.1, 0.1, 4.2, 8, metal, -6.6, 2.1, -3.6); cyl(g, 0.1, 0.1, 4.2, 8, metal, 6.3, 2.1, -3.6);
-    box(g, 1.5, 2.6, 0.14, metal, 4.2, 1.3, -3.95); cyl(g, 0.22, 0.22, 0.08, 12, dark, 4.2, 1.5, -3.85).rotation.x = Math.PI / 2; // vault door
-    const crate = std(0x6b4a30); for (const [x, y, z, s] of [[-5.6, 0.45, -2.8, 0.9], [-4.6, 0.45, -3, 0.9], [-5.2, 1.3, -2.9, 0.8], [5.8, 0.4, -1.5, 0.8], [-6, 0.4, 0.8, 0.8]]) box(g, s, s, s, crate, x, y, z).rotation.y = rr(x + z) * 0.6;
-    box(g, 2.6, 0.08, 0.5, wood, -2.6, 2.2, -3.75); box(g, 2.6, 0.08, 0.5, wood, -2.6, 1.5, -3.75);
-    const glass = [0x3f7d4a, 0x7a4a2a, 0x2f4f7a, 0x8a2f2f]; for (let i = 0; i < 9; i++) cyl(g, 0.07, 0.08, 0.34 + rr(i) * 0.12, 8, std(glass[i % 4], { roughness: 0.3 }), -3.7 + i * 0.27, (i % 2 ? 2.42 : 1.72), -3.75);
-    for (const [x, z] of [[-2.1, 1.2], [2.2, 1], [0, 1.9]]) { cyl(g, 0.3, 0.3, 0.08, 10, wood, x, 0.55, z); cyl(g, 0.05, 0.05, 0.55, 6, dark, x, 0.27, z); } // stools
-    return { g, bg: 0x0d0607, fog: [0x1a0809, 10, 34], hemi: [0x8a4a48, 0x1a0a0a, 0.4], sun: 0, cam: [0, 3.3, 8.2, 0, 1.5, -0.7], sky: false };
+  // ---------- night rooms, sci-fi style (same neon space-station look as the day town; each room has its own colour) ----------
+  const neonM = c => new THREE.MeshBasicMaterial({ color: c });
+  const neon = (p, w, h, d, c, x, y, z) => box(p, w, h, d, neonM(c), x, y, z, false);
+  const texGridF = (base, line, n) => canvasTex(256, (g, s) => { g.fillStyle = base; g.fillRect(0, 0, s, s); g.strokeStyle = line; g.lineWidth = 3; g.strokeRect(2, 2, s - 4, s - 4); g.globalAlpha = 0.25; g.beginPath(); g.moveTo(s / 2, 0); g.lineTo(s / 2, s); g.moveTo(0, s / 2); g.lineTo(s, s / 2); g.stroke(); g.globalAlpha = 1; speckle(g, s, 500, 0, 255, 0.05); }, n || 8, n || 8);
+  const texPanelW = (base, seam, glow) => canvasTex(256, (g, s) => { g.fillStyle = base; g.fillRect(0, 0, s, s); g.strokeStyle = seam; g.lineWidth = 3; g.strokeRect(3, 3, s - 6, s - 6); g.beginPath(); g.moveTo(s / 2, 3); g.lineTo(s / 2, s - 3); g.stroke(); g.fillStyle = glow; for (let i = 0; i < 3; i++) g.fillRect(14, 20 + i * 12, 10, 5); speckle(g, s, 400, 0, 255, 0.05); }, 5, 2);
+  const texHolo = (col, rows) => canvasTex(128, (g, s) => { g.clearRect(0, 0, s, s); g.fillStyle = col; g.globalAlpha = 0.18; g.fillRect(0, 0, s, s); g.globalAlpha = 0.5; for (let y = 0; y < s; y += 4) g.fillRect(0, y, s, 1); g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = 3; g.strokeRect(2, 2, s - 4, s - 4); g.globalAlpha = 0.7; for (let i = 0; i < (rows || 5); i++) { g.fillRect(12, 14 + i * 20, 30 + rr(i * 3.3) * 70, 6); } });
+  function holo(p, w, h, col, x, y, z, ry, rows) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texHolo(col, rows), transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })); m.position.set(x, y, z); m.rotation.y = ry || 0; p.add(m); return m; }
+  function sfRoom(w, d, h, floorBase, floorLine, wallBase, wallSeam, glow, trim) { // metal room: grid floor, panelled walls, a glowing skirting line, ceiling
+    const g = room(w, d, h, std(0xffffff, { map: texGridF(floorBase, floorLine, 9), flatShading: false, roughness: 0.4, metalness: 0.4 }), std(0xffffff, { map: texPanelW(wallBase, wallSeam, glow), flatShading: false, roughness: 0.6, metalness: 0.3 }), std(0x0b0d12, { roughness: 0.6, metalness: 0.4 }));
+    neon(g, w, 0.07, 0.05, trim, 0, 0.35, -d / 2 + 0.01); neon(g, 0.05, 0.07, d + 5.5, trim, -w / 2 + 0.01, 0.35, 3.2); neon(g, 0.05, 0.07, d + 5.5, trim, w / 2 - 0.01, 0.35, 3.2);
+    neon(g, w, 0.06, 0.05, trim, 0, h - 0.3, -d / 2 + 0.01); neon(g, 0.05, 0.06, d + 5.5, trim, -w / 2 + 0.01, h - 0.3, 3.2); neon(g, 0.05, 0.06, d + 5.5, trim, w / 2 - 0.01, h - 0.3, 3.2);
+    return g;
   }
-  function buildClinic() {
-    const g = room(15, 8, 4.2, std(0xffffff, { map: texTiles('#dfe7ea', '#c3d0d6'), flatShading: false, roughness: 0.5 }), std(0xe4edf0), std(0xf2f5f6));
-    const white = std(0xf4f7f8, { roughness: 0.6 }), teal = std(0x2f8f8a), steel = std(0xb8c2c8, { roughness: 0.4, metalness: 0.5 }), red = std(0xd6372c);
-    box(g, 15, 0.28, 0.06, teal, 0, 1.15, -3.96, false); box(g, 0.06, 0.28, 14, teal, -7.46, 1.15, 3, false); box(g, 0.06, 0.28, 14, teal, 7.46, 1.15, 3, false);
+  function crate(g, x, z, s, c, tint) { const b = box(g, s, s, s, std(c, { roughness: 0.5, metalness: 0.5 }), x, s / 2, z); neon(g, s * 1.02, 0.04, 0.04, tint, x, s * 0.88, z + s / 2 + 0.005); neon(g, 0.04, s * 0.5, 0.04, tint, x - s * 0.3, s * 0.5, z + s / 2 + 0.005); b.rotation.y = 0; return b; }
+  function pointL(g, c, i, x, y, z, shadow) { const L = new THREE.PointLight(c, i, 24, 1.6); L.position.set(x, y, z); if (shadow) { L.castShadow = true; L.shadow.mapSize.set(512, 512); L.shadow.bias = -0.004; } g.add(L); return L; }
+
+  function buildBunker() { // the Mafia's night room: a red-lit blast-door bunker around a holographic city table
+    const R = 0xff2f45, g = sfRoom(15, 8, 4.2, '#1a1418', '#4a1018', '#221a20', '#3a1a24', '#ff2f45', R);
+    const metal = std(0x30343c, { roughness: 0.4, metalness: 0.7 }), dark = std(0x120d10, { roughness: 0.5, metalness: 0.5 });
+    // holo table in the middle: a dark plinth, a glowing rim and a turning red city
+    cyl(g, 1.5, 1.6, 0.9, 24, metal, 0, 0.45, -0.4); const rim = cyl(g, 1.55, 1.55, 0.06, 36, neonM(R), 0, 0.93, -0.4, false); void rim; cyl(g, 1.4, 1.4, 0.05, 28, dark, 0, 0.96, -0.4, false);
+    const city = new THREE.Group(); city.position.set(0, 1.0, -0.4); g.add(city); for (let i = 0; i < 26; i++) { const a = rr(i) * 6.28, r = 0.2 + rr(i + 9) * 1.0, hh = 0.1 + rr(i + 4) * 0.55; box(city, 0.14 + rr(i + 2) * 0.1, hh, 0.14 + rr(i + 6) * 0.1, new THREE.MeshBasicMaterial({ color: R, transparent: true, opacity: 0.55 }), Math.cos(a) * r, hh / 2, Math.sin(a) * r, false); }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.012, 6, 48), neonM(R)); ring.rotation.x = Math.PI / 2; ring.position.set(0, 1.0, -0.4); g.add(ring);
+    // blast door on the back wall, wall of red monitors, pipes overhead
+    box(g, 2.2, 3.0, 0.2, metal, 4.2, 1.5, -3.9); neon(g, 1.5, 0.08, 0.05, R, 4.2, 1.55, -3.78); cyl(g, 0.5, 0.5, 0.08, 24, dark, 4.2, 1.5, -3.8).rotation.x = Math.PI / 2; add(g, new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.04, 8, 32), neonM(R)), 4.2, 1.5, -3.76, false);
+    for (let i = 0; i < 6; i++) { box(g, 1.0, 0.7, 0.08, dark, -5.2 + (i % 3) * 1.15, 1.8 + Math.floor(i / 3) * 0.85, -3.92); holo(g, 0.88, 0.58, '#ff4a5c', -5.2 + (i % 3) * 1.15, 1.8 + Math.floor(i / 3) * 0.85, -3.86, 0, 3 + i % 3); }
+    for (const z of [-3, 1.6]) { const pipe = cyl(g, 0.1, 0.1, 15, 8, metal, 0, 3.8, z); pipe.rotation.z = Math.PI / 2; neon(g, 15, 0.03, 0.03, R, 0, 3.7, z + 0.1); }
+    for (const x of [-6.6, 6.3]) cyl(g, 0.1, 0.1, 4.2, 8, metal, x, 2.1, -3.6);
+    crate(g, -5.8, -2.6, 0.9, 0x3a3f48, R); crate(g, -4.7, -2.9, 0.9, 0x3a3f48, R); crate(g, 5.9, -1.4, 0.8, 0x3a3f48, R); crate(g, -6, 0.8, 0.8, 0x3a3f48, R);
+    for (const [x, z] of [[-2.2, 1.2], [2.3, 1], [0, 1.9]]) { cyl(g, 0.3, 0.3, 0.1, 14, metal, x, 0.55, z); cyl(g, 0.05, 0.05, 0.55, 6, dark, x, 0.27, z); add(g, new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.015, 6, 20), neonM(R)), x, 0.51, z, false).rotation.x = Math.PI / 2; }
+    pointL(g, 0xff3048, 55, 0, 3.0, -0.4, true); pointL(g, 0xffb8c0, 22, 0, 2.6, 5.5);
+    return { g, bg: 0x0d0607, fog: [0x1a0809, 10, 34], hemi: [0x9a4a58, 0x1a0a0e, 0.45], sun: 0, cam: [0, 3.3, 8.2, 0, 1.5, -0.7], sky: false, spin: [city, ring] };
+  }
+  function buildClinic() { // the Doctor's night room: a bright cyan-white med-bay with a scanner pod; the back wall shows who is being protected
+    const C = 0x38e8ff, g = sfRoom(15, 8, 4.2, '#d8e6ea', '#7fb8c4', '#e8f1f3', '#b9d3da', '#38e8ff', C);
+    const white = std(0xf4f8fa, { roughness: 0.4, metalness: 0.2 }), steel = std(0xaab8c0, { roughness: 0.3, metalness: 0.6 }), red = std(0xd6372c), dark = std(0x20303a);
     const panel = new THREE.MeshBasicMaterial({ color: 0xffffff }); for (const x of [-3.5, 0, 3.5]) box(g, 2, 0.05, 0.8, panel, x, 4.17, 0.5, false);
-    const L = new THREE.PointLight(0xf4fbff, 34, 24, 1.5); L.position.set(-1, 3.8, 2.5); L.castShadow = true; L.shadow.mapSize.set(512, 512); L.shadow.bias = -0.004; g.add(L);
-    // bed
-    const bed = new THREE.Group(); bed.position.set(-3.6, 0, -1.6); bed.rotation.y = 0.25; g.add(bed);
-    box(bed, 1.3, 0.14, 2.6, steel, 0, 0.6, 0); for (const [x, z] of [[-0.55, -1.2], [0.55, -1.2], [-0.55, 1.2], [0.55, 1.2]]) cyl(bed, 0.04, 0.04, 0.6, 6, steel, x, 0.3, z);
-    box(bed, 1.2, 0.2, 2.5, white, 0, 0.77, 0); box(bed, 0.9, 0.14, 0.5, white, 0, 0.94, -0.9); box(bed, 1.24, 0.1, 1.5, teal, 0, 0.9, 0.45); box(bed, 1.3, 0.7, 0.06, steel, 0, 0.95, -1.3);
-    cyl(g, 0.03, 0.03, 2.3, 6, steel, -5.2, 1.15, -2.2); box(g, 0.5, 0.04, 0.04, steel, -5.2, 2.3, -2.2); box(g, 0.2, 0.34, 0.08, new THREE.MeshStandardMaterial({ color: 0xbfe6f2, transparent: true, opacity: 0.8, roughness: 0.2 }), -5.0, 2.05, -2.2, false);
-    // cabinet with a red cross, desk, monitor wall
-    box(g, 1.7, 2.6, 0.6, white, 5.4, 1.3, -3.6); box(g, 0.14, 0.6, 0.04, red, 5.4, 1.9, -3.28, false); box(g, 0.6, 0.14, 0.04, red, 5.4, 1.9, -3.28, false); box(g, 0.03, 2.5, 0.02, steel, 5.4, 1.3, -3.29, false);
-    box(g, 2.6, 0.1, 1, white, 3.4, 0.95, 0.2); for (const x of [2.3, 4.5]) box(g, 0.1, 0.95, 0.9, steel, x, 0.47, 0.2);
-    box(g, 0.5, 0.36, 0.05, std(0x20262c), 3.9, 1.3, 0); box(g, 0.3, 0.04, 0.2, red, 2.8, 1.02, 0.3, false); cyl(g, 0.07, 0.07, 0.2, 8, std(0xf2c14e), 3.2, 1.1, 0.4);
-    // light box on the back wall: who is being protected tonight
-    box(g, 2.3, 2.3, 0.12, std(0x20303a), 0, 2.35, -3.9, false);
-    const scr = new THREE.MeshBasicMaterial({ color: 0x1d5b53 }); add(g, new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1), scr), 0, 2.35, -3.83, false);
+    pointL(g, 0xf4fbff, 34, -1, 3.8, 2.5, true);
+    // scanner pod: a glass capsule on a base with a glowing ring that sweeps along it
+    const pod = new THREE.Group(); pod.position.set(-4, 0, -1.4); pod.rotation.y = 0.3; g.add(pod);
+    box(pod, 1.4, 0.5, 3.0, white, 0, 0.3, 0); box(pod, 1.0, 0.2, 2.6, steel, 0, 0.62, 0); box(pod, 0.9, 0.1, 1.2, std(0x2f8f8a), 0, 0.74, 0.5);
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.07, 8, 28, Math.PI), neonM(C)); arch.position.set(0, 0.7, 0.2); pod.add(arch);
+    const glass = add(pod, new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 2.2, 20, 1, true, 0, Math.PI), new THREE.MeshStandardMaterial({ color: 0xbfeaf4, transparent: true, opacity: 0.22, roughness: 0.1, side: THREE.DoubleSide })), 0, 0.75, 0.0, false); glass.rotation.z = Math.PI / 2; glass.rotation.y = Math.PI / 2;
+    cyl(g, 0.03, 0.03, 2.3, 6, steel, -6.1, 1.15, -2.4); box(g, 0.5, 0.04, 0.04, steel, -6.1, 2.3, -2.4); box(g, 0.2, 0.34, 0.08, new THREE.MeshStandardMaterial({ color: 0xbfe6f2, transparent: true, opacity: 0.8, roughness: 0.2 }), -5.9, 2.05, -2.4, false);
+    // medicine cabinet with a green cross, work desk with a holo chart
+    box(g, 1.7, 2.6, 0.6, white, 5.6, 1.3, -3.6); neon(g, 0.14, 0.6, 0.04, 0x3cff9a, 5.6, 1.9, -3.28); neon(g, 0.6, 0.14, 0.04, 0x3cff9a, 5.6, 1.9, -3.28); box(g, 0.03, 2.5, 0.02, steel, 5.6, 1.3, -3.29, false);
+    box(g, 2.6, 0.1, 1, white, 3.5, 0.95, 0.2); for (const x of [2.4, 4.6]) box(g, 0.1, 0.95, 0.9, steel, x, 0.47, 0.2); box(g, 2.5, 0.03, 0.04, neonM(C), 3.5, 0.92, 0.72, false);
+    holo(g, 1.1, 0.8, '#38e8ff', 3.5, 1.6, 0.1, -0.2, 5); cyl(g, 0.07, 0.07, 0.2, 8, std(0xf2c14e), 2.7, 1.1, 0.4);
+    // back wall light box: the patient being protected tonight, with a heartbeat line
+    box(g, 2.3, 2.3, 0.12, dark, 0, 2.35, -3.9, false);
+    add(g, new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1), new THREE.MeshBasicMaterial({ color: 0x1d5b53 })), 0, 2.35, -3.83, false); neon(g, 2.34, 0.04, 0.04, C, 0, 3.52, -3.84); neon(g, 2.34, 0.04, 0.04, C, 0, 1.18, -3.84);
     const ph = photo(g, 1.25); ph.position.set(0, 2.5, -3.8);
     const beat = new THREE.Line(new THREE.BufferGeometry().setFromPoints([[-0.95, 0], [-0.4, 0], [-0.25, 0.14], [-0.1, -0.18], [0.05, 0.22], [0.2, 0], [0.95, 0]].map(q => new V3(q[0], q[1], 0))), new THREE.LineBasicMaterial({ color: 0x7dffb5 })); beat.position.set(0, 1.52, -3.8); g.add(beat);
-    const win = add(g, new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.6), new THREE.MeshBasicMaterial({ color: 0x1a2350 })), -4.6, 2.5, -3.98, false); void win; box(g, 2.4, 0.1, 0.1, white, -4.6, 3.32, -3.95, false); box(g, 2.4, 0.1, 0.1, white, -4.6, 1.68, -3.95, false); box(g, 0.08, 1.6, 0.1, white, -4.6, 2.5, -3.95, false);
-    ball(g, 0.16, new THREE.MeshBasicMaterial({ color: 0xf2efd8 }), -4.1, 2.9, -3.96, false);
+    // a porthole window onto space
+    add(g, new THREE.Mesh(new THREE.CircleGeometry(0.85, 28), new THREE.MeshBasicMaterial({ color: 0x0a1030 })), -4.8, 2.7, -3.97, false); add(g, new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 8, 28), steel), -4.8, 2.7, -3.95, false);
+    for (let i = 0; i < 12; i++) ball(g, 0.012, neonM(0xffffff), -5.5 + rr(i) * 1.4, 2.1 + rr(i + 4) * 1.2, -3.94, false); ball(g, 0.2, new THREE.MeshBasicMaterial({ color: 0x6aa8ff }), -4.2, 3.1, -3.94, false);
     return { g, bg: 0xdfe8ec, fog: [0xdfe8ec, 30, 80], hemi: [0xffffff, 0xb8c6cc, 0.85], sun: 0, cam: [0.4, 2.7, 7.4, 0, 1.5, -1.2], sky: false, photo: ph };
   }
-  function buildOffice() {
-    const g = room(15, 8, 4.2, std(0xffffff, { map: texWood('#6b4a30'), flatShading: false }), std(0x3c4a44), std(0x2a2f2c));
-    const wood = std(0x5a3d28), dark = std(0x2b1f17), brass = std(0xc9a24a, { roughness: 0.4, metalness: 0.6 });
-    box(g, 15, 1.1, 0.08, wood, 0, 0.55, -3.95, false); box(g, 15, 0.1, 0.12, dark, 0, 1.12, -3.93, false);
-    // cork board
-    box(g, 6.6, 3.0, 0.1, dark, 0, 2.55, -3.94, false);
-    add(g, new THREE.Mesh(new THREE.PlaneGeometry(6.3, 2.7), new THREE.MeshStandardMaterial({ map: texCork(), roughness: 1 })), 0, 2.55, -3.88, false);
+  function buildOffice() { // the Sheriff's night room: a navy and amber command office around a holographic evidence wall (photos of everyone, joined by light strings)
+    const A = 0xffb23c, g = sfRoom(15, 8, 4.2, '#141b2a', '#2f4f8a', '#1a2336', '#2a3c60', '#ffb23c', A);
+    const metal = std(0x3a4660, { roughness: 0.4, metalness: 0.6 }), dark = std(0x0e1420, { roughness: 0.5, metalness: 0.4 });
+    // evidence wall: a dark glass board in an amber frame (the game pins everyone's photo here)
+    box(g, 6.8, 3.2, 0.1, dark, 0, 2.55, -3.94, false); neon(g, 6.9, 0.06, 0.05, A, 0, 4.17, -3.86); neon(g, 6.9, 0.06, 0.05, A, 0, 0.93, -3.86); neon(g, 0.06, 3.2, 0.05, A, -3.42, 2.55, -3.86); neon(g, 0.06, 3.2, 0.05, A, 3.42, 2.55, -3.86);
+    add(g, new THREE.Mesh(new THREE.PlaneGeometry(6.5, 2.9), new THREE.MeshBasicMaterial({ map: texHolo('#4a8fff', 8), transparent: true, opacity: 0.55 })), 0, 2.55, -3.88, false);
     const board = new THREE.Group(); board.position.set(0, 2.55, -3.86); g.add(board);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.47, 0.58, 4), new THREE.MeshBasicMaterial({ color: 0xffdf5d })); ring.rotation.z = Math.PI / 4; ring.visible = false; ring.position.z = 0.02; board.add(ring);
-    // desk, lamp, chair, cabinet, fan
-    const desk = new THREE.Group(); desk.position.set(-3.7, 0, 0.3); desk.rotation.y = 0.35; g.add(desk);
-    box(desk, 2.8, 0.12, 1.3, wood, 0, 0.98, 0); box(desk, 0.9, 0.92, 1.2, wood, -0.9, 0.46, 0); box(desk, 0.1, 0.92, 1.2, wood, 1.3, 0.46, 0);
-    cyl(desk, 0.14, 0.18, 0.04, 10, brass, 0.8, 1.06, -0.2); cyl(desk, 0.025, 0.025, 0.45, 6, brass, 0.8, 1.28, -0.2); const shade = box(desk, 0.6, 0.16, 0.26, std(0x1f6b45, { roughness: 0.4 }), 0.8, 1.55, -0.2); void shade;
-    const dl = new THREE.PointLight(0xffc27a, 22, 12, 1.7); dl.position.set(0.8, 1.4, -0.1); desk.add(dl);
-    box(desk, 0.5, 0.03, 0.36, std(0xf1ead8), -0.2, 1.06, 0.1, false); box(desk, 0.3, 0.1, 0.2, dark, -1, 1.09, -0.3); cyl(desk, 0.08, 0.07, 0.16, 8, std(0xd8d0c0), 0.2, 1.12, 0.4);
-    box(g, 0.7, 0.1, 0.7, dark, -4.4, 0.6, 1.8); box(g, 0.7, 0.9, 0.1, dark, -4.5, 1.1, 2.15).rotation.y = 0.35;
-    for (let i = 0; i < 2; i++) { box(g, 1, 2.2, 0.8, std(0x5d6468, { roughness: 0.5, metalness: 0.3 }), 5.6 + i * 1.05, 1.1, -3.4); for (let k = 0; k < 4; k++) box(g, 0.3, 0.05, 0.04, brass, 5.6 + i * 1.05, 0.4 + k * 0.5, -2.98, false); }
-    const ss = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 + Math.PI / 2, r = i % 2 ? 0.17 : 0.4; ss[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } add(g, new THREE.Mesh(new THREE.ShapeGeometry(ss), brass), 4.6, 3.1, -3.96, false);
-    fan = new THREE.Group(); fan.position.set(0, 3.95, 0.6); g.add(fan); cyl(fan, 0.14, 0.14, 0.2, 10, dark, 0, 0, 0, false); for (let i = 0; i < 4; i++) { const b = box(fan, 1.6, 0.03, 0.26, wood, 0, -0.06, 0, false); b.position.set(Math.cos(i * Math.PI / 2) * 0.9, -0.06, Math.sin(i * Math.PI / 2) * 0.9); b.rotation.y = -i * Math.PI / 2; }
-    const L = new THREE.PointLight(0xffe2b8, 34, 20, 1.6); L.position.set(0.5, 3.4, 0.5); L.castShadow = true; L.shadow.mapSize.set(512, 512); L.shadow.bias = -0.004; g.add(L);
-    const strings = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xc8281f })); strings.position.z = 0.012; board.add(strings);
-    return { g, bg: 0x141816, fog: [0x141816, 14, 40], hemi: [0xffe8c8, 0x2a2018, 0.4], sun: 0, cam: [0.6, 2.7, 7.4, 0.4, 1.95, -2.2], sky: false, board, ring, strings, photos: {}, sig: '' };
+    // console desk with holo screens, chair, server racks, a radar ring overhead
+    const desk = new THREE.Group(); desk.position.set(-4, 0, 0.3); desk.rotation.y = 0.35; g.add(desk);
+    box(desk, 2.8, 0.12, 1.3, metal, 0, 0.98, 0); box(desk, 0.9, 0.92, 1.2, dark, -0.9, 0.46, 0); box(desk, 0.1, 0.92, 1.2, metal, 1.3, 0.46, 0); neon(desk, 2.8, 0.03, 0.04, A, 0, 0.93, 0.66);
+    holo(desk, 1.0, 0.65, '#4a8fff', -0.5, 1.55, -0.3, 0.1, 5); holo(desk, 0.8, 0.55, '#ffb23c', 0.7, 1.5, -0.2, -0.2, 4); box(desk, 0.5, 0.03, 0.36, std(0x9aa8c8), -0.2, 1.06, 0.15, false);
+    box(g, 0.7, 0.1, 0.7, metal, -5, 0.6, 1.8); box(g, 0.7, 0.9, 0.1, metal, -5.1, 1.1, 2.15).rotation.y = 0.35; cyl(g, 0.05, 0.05, 0.6, 6, dark, -5, 0.3, 1.8);
+    for (let i = 0; i < 2; i++) { box(g, 1, 2.4, 0.8, metal, 5.6 + i * 1.05, 1.2, -3.4); for (let k = 0; k < 6; k++) { neon(g, 0.6, 0.05, 0.04, k % 2 ? 0x37ff9a : A, 5.6 + i * 1.05, 0.5 + k * 0.32, -2.99); } }
+    fan = new THREE.Group(); fan.position.set(0, 3.9, 0.6); g.add(fan); add(fan, new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.03, 6, 40), neonM(A)), 0, 0, 0, false).rotation.x = Math.PI / 2; add(fan, new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.02, 6, 32), neonM(0x4a8fff)), 0, -0.05, 0, false).rotation.x = Math.PI / 2; box(fan, 2.0, 0.025, 0.04, neonM(A), 0, 0, 0, false); box(fan, 0.04, 0.025, 2.0, neonM(A), 0, 0, 0, false);
+    pointL(g, 0xffe2b8, 30, 0.5, 3.4, 0.5, true); pointL(g, 0x4a8fff, 18, -4, 2.8, -2);
+    const strings = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x37e6ff })); strings.position.z = 0.012; board.add(strings);
+    return { g, bg: 0x090d16, fog: [0x090d16, 14, 40], hemi: [0xaac4ff, 0x141a2a, 0.45], sun: 0, cam: [0.6, 2.7, 7.4, 0.4, 1.95, -2.2], sky: false, board, ring, strings, photos: {}, sig: '' };
   }
-  function buildRoof() {
-    const g = new THREE.Group(); g.visible = false; scene.add(g);
-    const gravel = std(0xffffff, { map: texConcrete('#3b3a45'), flatShading: false }), wall = std(0x4a4658), metal = std(0x5b6068, { roughness: 0.5, metalness: 0.4 }), brick = std(0xffffff, { map: texBrick('#6a4038', '#3a2a28'), flatShading: false });
-    box(g, 16, 1, 12, gravel, 0, -0.5, 0); for (const [w, d, x, z] of [[16, 0.4, 0, -6], [0.4, 12, -8, 0], [0.4, 12, 8, 0]]) { box(g, w, 0.9, d, wall, x, 0.45, z); box(g, w + 0.15, 0.1, d + 0.15, std(0x6a667a), x, 0.95, z); }
-    // stair hut with the wanted poster
-    box(g, 3, 2.8, 2.6, brick, 5, 1.4, -3.2); box(g, 3.3, 0.16, 2.9, wall, 5, 2.88, -3.2); box(g, 1, 2, 0.1, metal, 5.6, 1, -1.88);
-    const lampB = ball(g, 0.1, new THREE.MeshBasicMaterial({ color: 0xffd9a0 }), 5.6, 2.35, -1.8, false); void lampB;
-    const L = new THREE.PointLight(0xffc27a, 26, 16, 1.5); L.position.set(4.6, 2.5, -0.9); g.add(L);
+  function buildRoof() { // the Vigilante's night room: a neon cyberpunk rooftop with a billboard, a sniper nest and a skyline
+    const M = 0xff3fd0, C = 0x35e6ff, g = new THREE.Group(); g.visible = false; scene.add(g);
+    const deck = std(0xffffff, { map: texGridF('#1b1a27', '#3a2f66', 8), flatShading: false, roughness: 0.4, metalness: 0.4 }), wall = std(0x2a2840, { roughness: 0.4, metalness: 0.5 }), metal = std(0x4b5068, { roughness: 0.4, metalness: 0.6 });
+    box(g, 16, 1, 12, deck, 0, -0.5, 0); for (const [w, d, x, z] of [[16, 0.4, 0, -6], [0.4, 12, -8, 0], [0.4, 12, 8, 0]]) { box(g, w, 0.9, d, wall, x, 0.45, z); neon(g, w, 0.05, d, M, x, 0.92, z); }
+    // stair hut with a holographic wanted poster
+    box(g, 3, 2.8, 2.6, std(0x22243a, { roughness: 0.5, metalness: 0.5 }), 5, 1.4, -3.2); box(g, 3.3, 0.16, 2.9, wall, 5, 2.88, -3.2); neon(g, 3.3, 0.05, 0.05, C, 5, 2.8, -1.86); box(g, 1, 2, 0.1, metal, 5.9, 1, -1.88); neon(g, 0.06, 2, 0.04, C, 5.35, 1, -1.82);
     const poster = photo(g, 0.95); poster.position.set(4.25, 1.55, -1.88); const fr = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.8, 4), new THREE.MeshBasicMaterial({ color: 0xff4d3f })); fr.rotation.z = Math.PI / 4; fr.position.z = 0.01; poster.add(fr);
-    // water tank, vents, antenna
-    for (const [x, z] of [[-5.6, -4.2], [-4.4, -4.2], [-5.6, -3], [-4.4, -3]]) cyl(g, 0.06, 0.06, 1.6, 6, metal, x, 0.8, z);
-    cyl(g, 1.05, 1.05, 1.7, 14, std(0x6b5a48), -5, 2.45, -3.6); add(g, new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.6, 14), std(0x4d4238)), -5, 3.6, -3.6);
-    box(g, 1.2, 0.7, 0.9, metal, -1.5, 0.35, -4.6); cyl(g, 0.25, 0.25, 0.5, 10, metal, -1.5, 0.95, -4.6);
+    pointL(g, 0xff7ae0, 26, 4.6, 2.5, -0.9);
+    // billboard on legs with a scrolling neon sign, water tank, vents, antenna dish
+    for (const x of [-6.2, -3.8]) cyl(g, 0.06, 0.06, 2.6, 6, metal, x, 1.3, -4.6); box(g, 3.2, 1.5, 0.12, std(0x14121f, { roughness: 0.5 }), -5, 3.2, -4.6); holo(g, 3.0, 1.3, '#ff3fd0', -5, 3.2, -4.52, 0, 6); neon(g, 3.3, 0.06, 0.05, M, -5, 4.0, -4.5); neon(g, 3.3, 0.06, 0.05, M, -5, 2.4, -4.5);
+    cyl(g, 1.0, 1.0, 1.6, 16, std(0x39435c, { roughness: 0.4, metalness: 0.6 }), -1.5, 1.5, -4.2); neon(g, 2.0, 0.05, 0.05, C, -1.5, 1.3, -3.2); add(g, new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.6, 16), metal), -1.5, 2.6, -4.2);
+    box(g, 1.2, 0.7, 0.9, metal, 1.8, 0.35, -4.7); cyl(g, 0.25, 0.25, 0.5, 10, metal, 1.8, 0.95, -4.7);
     cyl(g, 0.03, 0.03, 4, 5, metal, 7.2, 2, -5.2); beacon = ball(g, 0.09, new THREE.MeshBasicMaterial({ color: 0xff3b30 }), 7.2, 4.05, -5.2, false);
-    // crate with the rifle
-    box(g, 1.1, 0.7, 0.8, std(0x7a4f30), 1.9, 0.35, -0.6).rotation.y = 0.3; const rf = new THREE.Group(); rf.position.set(1.9, 0.76, -0.6); rf.rotation.y = 1.0; g.add(rf);
-    box(rf, 1.5, 0.07, 0.08, std(0x17181c, { roughness: 0.4 }), 0, 0, 0); box(rf, 0.45, 0.14, 0.09, std(0x4a2f1e), -0.65, -0.02, 0); cyl(rf, 0.035, 0.035, 0.3, 8, std(0x17181c), 0.1, 0.08, 0).rotation.z = Math.PI / 2;
-    // skyline
-    const city = texCity();
-    for (let i = 0; i < 22; i++) { const w = 4 + rr(i) * 5, h = 5 + rr(i + 3) * 20, x = -52 + i * 5 + rr(i + 8) * 3, z = -20 - rr(i + 5) * 30; const t = city.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(Math.round(w / 1.6), Math.round(h / 2.6)); box(g, w, h, w, new THREE.MeshStandardMaterial({ color: 0x23213a, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.55, roughness: 1 }), x, h / 2 - 9, z, false); }
-    const ground = add(g, new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshBasicMaterial({ color: 0x0c0b1a })), 0, -9, 0, false); ground.rotation.x = -Math.PI / 2;
-    return { g, bg: 0x100d26, fog: [0x1c1840, 40, 170], hemi: [0x8c9cf0, 0x2a2848, 1.0], sun: 1.6, cam: [-1.2, 2.9, 8.2, 0.6, 1.9, -3], sky: true, night: 1, photo: poster };
+    const dish = add(g, new THREE.Mesh(new THREE.SphereGeometry(0.6, 14, 8, 0, Math.PI * 2, 0, 1.0), metal), -7.0, 1.6, -1.0); dish.rotation.z = Math.PI / 2 + 0.5; cyl(g, 0.04, 0.04, 1.2, 6, metal, -7.0, 0.6, -1.0);
+    // sniper nest: a case with a rail rifle
+    box(g, 1.1, 0.7, 0.8, std(0x2c2f48, { roughness: 0.4, metalness: 0.6 }), 1.9, 0.35, -0.6).rotation.y = 0.3; neon(g, 1.1, 0.04, 0.04, M, 1.9, 0.72, -0.2).rotation.y = 0.3;
+    const rf = new THREE.Group(); rf.position.set(1.9, 0.76, -0.6); rf.rotation.y = 1.0; g.add(rf); box(rf, 1.5, 0.07, 0.08, std(0x14161e, { roughness: 0.3, metalness: 0.7 }), 0, 0, 0); box(rf, 0.45, 0.14, 0.09, std(0x2a2f48), -0.65, -0.02, 0); neon(rf, 1.2, 0.02, 0.02, C, 0, 0.045, 0); cyl(rf, 0.035, 0.035, 0.3, 8, std(0x14161e), 0.1, 0.08, 0).rotation.z = Math.PI / 2;
+    // skyline of neon towers
+    const city = texCity(); const cols = [0xff3fd0, 0x35e6ff, 0xffb23c, 0x8a6bff];
+    for (let i = 0; i < 26; i++) { const w = 4 + rr(i) * 5, h = 6 + rr(i + 3) * 26, x = -56 + i * 4.6 + rr(i + 8) * 3, z = -20 - rr(i + 5) * 32; const t = city.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(Math.max(1, Math.round(w / 3)), Math.max(1, Math.round(h / 4))); const b = add(g, new THREE.Mesh(new THREE.BoxGeometry(w, h, w), new THREE.MeshBasicMaterial({ map: t, color: cols[i % 4] })), x, h / 2 - 9, z, false); neon(g, w * 1.02, 0.25, w * 1.02, cols[(i + 1) % 4], x, h - 9, z); void b; }
+    const ground = add(g, new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshBasicMaterial({ color: 0x08071a })), 0, -9, 0, false); ground.rotation.x = -Math.PI / 2;
+    return { g, bg: 0x100d26, fog: [0x1c1840, 40, 170], hemi: [0x9c8cf0, 0x2a2848, 1.0], sun: 1.6, cam: [-1.2, 2.9, 8.2, 0.6, 1.9, -3], sky: true, night: 1, photo: poster };
   }
-
-  function buildLair() { // the Serial Killer's night room: a damp basement lit by one bare bulb, meat hooks, a table with a knife, and the victim's photo on the wall
-    const g = room(15, 8, 4.2, std(0xffffff, { map: texConcrete('#2a2224'), flatShading: false }), std(0xffffff, { map: texBrick('#3a2226', '#1c1214'), flatShading: false }), std(0x120c0e));
-    const steel = std(0x6b7076, { roughness: 0.4, metalness: 0.6 }), wood = std(0x3a2a20), rust = std(0x6a2a1c), dark = std(0x1a1210), blood = std(0x5a0f12, { roughness: 0.8 });
-    // bare bulb on a cord
-    cyl(g, 0.012, 0.012, 1.3, 5, steel, 0, 3.55, 0.6, false); ball(g, 0.14, new THREE.MeshBasicMaterial({ color: 0xffd9a0 }), 0, 2.85, 0.6, false);
-    const L = new THREE.PointLight(0xffa860, 40, 22, 1.6); L.position.set(0, 2.75, 0.6); L.castShadow = true; L.shadow.mapSize.set(512, 512); L.shadow.bias = -0.004; g.add(L);
-    // rail with meat hooks along the back wall
+  function buildLair() { // the Serial Killer's night room: a toxic-green underground lab hideout, specimen tanks, a surgical table; the victim's photo hangs under a red frame
+    const G = 0x6dff4a, g = sfRoom(15, 8, 4.2, '#0f1512', '#1f4a22', '#141c18', '#233a26', '#6dff4a', G);
+    const steel = std(0x4b5a52, { roughness: 0.4, metalness: 0.7 }), dark = std(0x0a0f0c, { roughness: 0.5, metalness: 0.4 });
+    // one harsh green strip light and a rail with robotic claws along the back wall
+    neon(g, 3.0, 0.06, 0.2, 0xc8ffb0, 0, 3.9, 0.6); pointL(g, 0x7dff5a, 40, 0, 3.3, 0.6, true); pointL(g, 0x2a6a3a, 16, -4, 2.5, -2);
     box(g, 12, 0.08, 0.1, steel, 0, 3.75, -3.7, false);
-    for (let i = -4; i <= 4; i++) { cyl(g, 0.015, 0.015, 0.55, 5, steel, i * 1.3, 3.45, -3.7, false); box(g, 0.2, 0.05, 0.05, steel, i * 1.3 + 0.07, 3.15, -3.7, false); }
-    // photo wall: the victim of the night is pinned in the middle under a red frame
-    box(g, 4.4, 3.1, 0.1, dark, 0, 2.05, -3.94, false);
+    for (let i = -4; i <= 4; i++) { cyl(g, 0.02, 0.02, 0.5, 5, steel, i * 1.3, 3.5, -3.7, false); box(g, 0.22, 0.06, 0.06, steel, i * 1.3, 3.2, -3.7, false); neon(g, 0.04, 0.04, 0.04, G, i * 1.3, 3.12, -3.66); }
+    // photo wall: the victim of the night under a red frame
+    box(g, 4.4, 3.1, 0.1, dark, 0, 2.05, -3.94, false); neon(g, 4.5, 0.05, 0.05, G, 0, 3.62, -3.86); neon(g, 4.5, 0.05, 0.05, G, 0, 0.48, -3.86);
     const ph = photo(g, 1.25); ph.position.set(0, 2.05, -3.8);
-    const fr = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 4), new THREE.MeshBasicMaterial({ color: 0xc8281f })); fr.rotation.z = Math.PI / 4; fr.position.z = 0.01; ph.add(fr);
-    // table with a knife, a cloth and a lamp-less corner
-    const tb = new THREE.Group(); tb.position.set(3.7, 0, 0.2); tb.rotation.y = -0.25; g.add(tb);
-    box(tb, 2.6, 0.12, 1.2, wood, 0, 0.95, 0); for (const [x, z] of [[-1.1, -0.5], [1.1, -0.5], [-1.1, 0.5], [1.1, 0.5]]) box(tb, 0.12, 0.9, 0.12, wood, x, 0.45, z);
-    box(tb, 0.9, 0.02, 0.5, blood, -0.3, 1.02, 0.1, false); box(tb, 0.62, 0.02, 0.1, steel, 0.4, 1.04, 0.0, false).rotation.y = 0.3; box(tb, 0.22, 0.04, 0.08, std(0x17181c), 0.82, 1.05, -0.1, false).rotation.y = 0.3;
-    // chair, barrel and crates
-    box(g, 0.7, 0.1, 0.7, wood, -4.3, 0.55, 1.6); box(g, 0.7, 0.9, 0.1, wood, -4.4, 1.05, 1.95).rotation.y = 0.3; for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) box(g, 0.08, 0.55, 0.08, wood, -4.3 + x, 0.27, 1.6 + z);
-    cyl(g, 0.55, 0.55, 1.1, 12, rust, -6, 0.55, -2.6); cyl(g, 0.56, 0.56, 0.06, 12, steel, -6, 0.9, -2.6, false);
-    box(g, 1.1, 0.9, 1, std(0x4a3626), 6, 0.45, -3.2); box(g, 0.9, 0.7, 0.9, std(0x4a3626), 6.3, 1.25, -3.1).rotation.y = 0.4;
-    // a floor drain and a stain
-    const stain = add(g, new THREE.Mesh(new THREE.CircleGeometry(1.1, 18), new THREE.MeshBasicMaterial({ color: 0x2a0a0c, transparent: true, opacity: 0.55 })), -1.4, 0.01, 0.6, false); stain.rotation.x = -Math.PI / 2;
-    return { g, bg: 0x0c0709, fog: [0x0c0709, 12, 38], hemi: [0xffd9b0, 0x1a1012, 0.35], sun: 0, cam: [0.4, 2.7, 7.4, 0, 1.7, -1.6], sky: false, photo: ph };
+    const fr = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 4), new THREE.MeshBasicMaterial({ color: 0xff2f3f })); fr.rotation.z = Math.PI / 4; fr.position.z = 0.01; ph.add(fr);
+    // surgical table with a holo scan, glowing specimen tanks, crates
+    const tb = new THREE.Group(); tb.position.set(3.8, 0, 0.1); tb.rotation.y = -0.25; g.add(tb);
+    box(tb, 2.6, 0.12, 1.2, steel, 0, 0.95, 0); for (const [x, z] of [[-1.1, -0.45], [1.1, -0.45], [-1.1, 0.45], [1.1, 0.45]]) box(tb, 0.1, 0.9, 0.1, steel, x, 0.45, z); neon(tb, 2.5, 0.03, 0.04, G, 0, 0.9, 0.6); holo(tb, 0.9, 0.6, '#6dff4a', 0.3, 1.55, 0, 0, 4);
+    for (const [x, z] of [[-6, -2.6], [-4.9, -3.0], [6.2, -3]]) { cyl(g, 0.55, 0.55, 0.2, 16, steel, x, 0.1, z); const tank = cyl(g, 0.5, 0.5, 2.0, 16, new THREE.MeshStandardMaterial({ color: 0x4dff6a, emissive: 0x2aff4a, emissiveIntensity: 0.5, transparent: true, opacity: 0.55, roughness: 0.2 }), x, 1.2, z, false); void tank; cyl(g, 0.55, 0.55, 0.2, 16, steel, x, 2.3, z); neon(g, 0.02, 1.9, 0.02, 0xd8ffd0, x + 0.15, 1.2, z + 0.3); }
+    box(g, 0.7, 0.1, 0.7, steel, -4.3, 0.55, 1.6); box(g, 0.7, 0.9, 0.1, steel, -4.4, 1.05, 1.95).rotation.y = 0.3; cyl(g, 0.05, 0.05, 0.55, 6, dark, -4.3, 0.27, 1.6);
+    crate(g, 6.4, -1.4, 0.9, 0x2a3a30, G); crate(g, 5.5, -2.5, 0.8, 0x2a3a30, G);
+    const slime = add(g, new THREE.Mesh(new THREE.CircleGeometry(1.1, 18), new THREE.MeshBasicMaterial({ color: 0x35ff55, transparent: true, opacity: 0.22 })), -1.4, 0.01, 0.6, false); slime.rotation.x = -Math.PI / 2;
+    return { g, bg: 0x070c08, fog: [0x070c08, 12, 38], hemi: [0xb0ffc0, 0x101a12, 0.35], sun: 0, cam: [0.4, 2.7, 7.4, 0, 1.7, -1.6], sky: false, photo: ph };
   }
 
   // ---------- sky ----------
@@ -684,7 +704,7 @@
       hemi.color.setHex(S.hemi[0]); hemi.groundColor.setHex(S.hemi[1]); hemi.intensity = S.hemi[2];
       sun.color.setHex(0x9fb6ff); sun.intensity = S.sun; sun.position.set(-9, 20, -8);
     }
-    if (fan) fan.rotation.y = now * 1.6; if (beacon) beacon.visible = Math.sin(now * 3) > 0;
+    if (fan) fan.rotation.y = now * 1.6; if (beacon) beacon.visible = Math.sin(now * 3) > 0; if (S && S.spin) { S.spin[0].rotation.y = now * 0.5; S.spin[1].rotation.z = now * 0.3; }
 
     // who stands where
     const place = {}, list = T.players, cnt = list.length;

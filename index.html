@@ -15,6 +15,7 @@
   .btn.go{background:var(--acc);color:#04210a;border:0;font-weight:700;padding:8px 18px}
   .btn.go:hover{color:#04210a;filter:brightness(1.1)}
   .hide{display:none!important}
+  #pausedBar{position:fixed;top:54px;left:50%;transform:translateX(-50%);z-index:60;background:#7a1f1a;border:1px solid #ff6b61;color:#fff;padding:6px 16px;border-radius:999px;font-weight:600;box-shadow:0 4px 18px rgba(0,0,0,.5);pointer-events:none}
   /* setup screen: the slowly turning town shows through behind it */
   body.lobbybg #townWrap{position:fixed;inset:0;z-index:0;flex:none}
   body.lobbybg #app{position:relative;z-index:1;border-color:transparent}
@@ -109,9 +110,13 @@
     <b>AI MAFIA</b><span id="phase"></span><span id="role"></span>
     <label id="notesL" class="hide"><input type="checkbox" id="notesT" checked> AI notes</label>
     <button class="btn hide" id="newBtn">New game</button>
+    <button class="btn hide" id="pauseBtn" title="Pause the live game: no new lines until you resume (the line being spoken finishes)">⏸ Pause</button>
     <button class="btn hide" id="skipBtn" title="Stop the post game discussion and move on">Skip trash talk</button>
     <button class="btn" id="voiceBtn" title="Read messages aloud (browser voices)">Voices: off</button>
+    <button class="btn hide" id="r4Btn" title="Opens the Robot colour tuner (screen and eye colour of every seat) in a new tab">Robot colours</button>
     <button class="btn" id="vcfgBtn" title="Choose the voice, pitch and speed of every player (and yours)">Voice settings</button>
+    <button class="btn hide" id="dgBtn" title="Voice engine: the browser's own voices (free) or Deepgram (needs DEEPGRAM_API_KEY in .env)">Engine: browser</button>
+    <button class="btn" id="recBtn" title="Record the game as a video, with sound. Your browser will ask which tab to share: pick THIS tab and tick \"Share tab audio\" or the video will be silent. The file downloads when you stop.">Record</button>
     <button class="btn hide" id="skinBtn" title="Give yourself a Minecraft body: on = your skin, off = the normal AI body">Skin: none</button>
     <button class="btn hide" id="skinUp" title="Upload a Minecraft skin (a 64x64 PNG, like the ones from minecraft.net or skin sites)">Upload skin</button><input type="file" id="skinFile" accept="image/png" hidden>
     <button class="btn hide" id="bodyBtn" title="Body style for every player: Default (AI bodies), Minecraft (only players with a skin in the skins folder) ">Bodies: Default</button>
@@ -140,16 +145,12 @@
   <div id="lobby" class="hide">
     <h2>NEW GAME</h2>
     <div class="sub">Models from: <span id="prov"></span>. Your choices are remembered for next time.</div>
-    <fieldset><legend>You</legend>
-      <div class="rowf"><label><input type="radio" name="seat" value="play" checked> Take a seat</label> as <input type="text" readonly title="You always play as Milkshake" id="myName" size="12" maxlength="20" value="milkshake"><img id="myThumb" class="thumb" alt="">
-        <label><input type="radio" name="seat" value="watch"> Just watch (AI-only game, all roles visible)</label></div>
-      <div class="rowf"><label><input type="checkbox" id="disguise" checked> Disguise me</label><span class="note">the AIs are never told a human is playing, and they read your text tidied up</span></div>
-    </fieldset>
+    <input type="hidden" id="myName" value="milkshake">
     <fieldset><legend>Who plays</legend>
-      <div class="rowf"><span>AI players: <b id="count">0</b></span>
+      <div class="rowf"><span>Players: <b id="count">0</b></span>
         <button class="btn" id="rndBtn">random</button><input type="number" id="rndN" min="6" max="15" value="6" style="width:64px">
         <button class="btn" id="allBtn">all</button><button class="btn" id="noneBtn">none</button>
-        <span class="note">7 to 15 players in total. The model column is optional: "auto" rotates the models below across the seats.</span></div>
+        <span class="note">7 to 15 players in total. Milkshake is you: tick it to take a seat, untick it to just watch an AI-only game (all roles visible). The model column is optional: "auto" rotates the models below across the seats.</span></div>
       <div id="cast"></div>
       <div class="rowf" style="margin-top:10px"><span>Models in rotation</span><input type="text" id="models" style="flex:1;min-width:260px" spellcheck="false"><button class="btn" id="defModels">default</button><span class="note">comma separated</span></div>
     </fieldset>
@@ -158,7 +159,8 @@
         <label><input type="radio" name="mafia" value="0" checked> auto</label><label><input type="radio" name="mafia" value="2"> 2</label><label><input type="radio" name="mafia" value="3"> 3</label>
         <label><input type="checkbox" checked disabled> Doctor</label><label><input type="checkbox" checked disabled> Sheriff</label>
         <label><input type="checkbox" id="vig" checked> Vigilante</label> <label><select id="vigStyle" title="how willing the AI Vigilante is to shoot"><option value="bold">bold shooter</option><option value="cautious">cautious (old)</option></select></label> <label><input type="checkbox" id="jester" checked> Jester</label> <label><input type="checkbox" id="serial"> Serial Killer</label> <label><input type="checkbox" id="lover"> Lovers</label></div>
-      <div class="rowf" id="roleRow"><span>My role:</span><select id="myRole"><option value="random">random</option><option>Mafia</option><option>Doctor</option><option>Sheriff</option><option>Vigilante</option><option>Jester</option><option>Serial Killer</option><option>Lover</option><option>Villager</option></select><span class="note">only when you take a seat; everyone else is dealt randomly</span></div>
+      <div class="rowf" id="roleRow"><span>My role:</span><select id="myRole"><option value="random">random</option><option>Mafia</option><option>Doctor</option><option>Sheriff</option><option>Vigilante</option><option>Jester</option><option>Serial Killer</option><option>Lover</option><option>Villager</option></select><span class="note">only when Milkshake is ticked in the list above; everyone else is dealt randomly</span></div>
+      <div class="rowf"><label><input type="checkbox" id="disguise" checked> Disguise me</label><span class="note">the AIs are never told a human is playing, and they read your text tidied up</span></div>
       <div id="mafWarn" class="note" style="color:#ff8a80;margin-top:4px"></div>
     </fieldset>
     <fieldset><legend>Talking</legend>
@@ -182,7 +184,7 @@
     <div id="memWrap" style="display:flex;gap:16px;flex-wrap:wrap">
       <div id="memSeats" style="min-width:170px;max-width:210px"></div>
       <div id="memMain" style="flex:1;min-width:320px">
-        <canvas id="thStage" width="720" height="340" style="width:100%;max-width:720px;border:1px solid var(--line);border-radius:8px;background:#050505;display:block"></canvas>
+        <div style="position:relative;width:100%;max-width:720px"><canvas id="thStage" width="720" height="340" style="width:100%;border:1px solid var(--line);border-radius:8px;background:#050505;display:block"></canvas><canvas id="thStage3" width="720" height="340" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;display:none;border-radius:8px"></canvas></div>
         <div class="rowf" style="margin-top:8px;max-width:720px"><input type="text" id="thTxt" style="flex:1" placeholder="Say something to this player…"><button class="btn" id="thSend">Send</button><button class="btn" id="thEnd">End session &amp; let them remember</button></div>
         <div class="note" id="thNote" style="margin-top:4px"></div>
         <div id="thLog" style="margin:8px 0;max-height:150px;overflow:auto;max-width:720px"></div>
@@ -206,6 +208,7 @@
     <div id="side"><h3>PLAYERS</h3><div id="roster"></div></div>
   </div>
   <div id="busy" class="hide"></div>
+  <div id="pausedBar" class="hide">⏸ PAUSED — the game waits here. Press Resume to carry on.</div>
   <div id="watch" class="hide"></div>
   <div id="dock" class="hide">
     <div id="hint"></div>
@@ -277,7 +280,11 @@ function layoutDock(){
   if (mode !== 'replay') w.textContent = t;
   $('newBtn').classList.toggle('hide', !(gameOver && mode === 'live'));
   $('skipBtn').classList.toggle('hide', !(talking && mode === 'live' && !gameOver));
+  $('pauseBtn').classList.toggle('hide', !(view === 'game' && mode === 'live' && !gameOver));
 }
+let PAUSED = false;
+function setPausedUI(on){ PAUSED = !!on; const b = $('pauseBtn'); b.textContent = PAUSED ? '▶ Resume' : '⏸ Pause'; b.classList.toggle('rec', PAUSED); $('pausedBar').classList.toggle('hide', !PAUSED); if (!PAUSED) { while (HELD.length && !PAUSED) { try { onEventNow(HELD.shift()); } catch (e) { console.warn(e); } } try { vxNext(); } catch {} } }
+$('pauseBtn').onclick = () => { fetch('/pause', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: !PAUSED }) }).catch(() => {}); setPausedUI(!PAUSED); };
 
 // ---------- log rendering (shared by live games and replays) ----------
 function ansi(s){
@@ -324,7 +331,11 @@ function renderOne(line, kind){
     d.append(w, ' votes ', v, r); stamp(d, m[1]);
     say(m[1], (m[2] === 'SKIP' ? 'I vote skip.' : 'I vote ' + dn(m[2]) + '.') + (m[3] ? ' ' + dnText(m[3].replace(/^\s*[—-]\s*/, '')) : '')); // the reason is read aloud too
   }
-  else { d.innerHTML = dnText(a.html, esc); if ((m = t.match(/^\[(?:Doctor|Sheriff|Vigilante) ([\w-]+)\] (I .+)$/))) say(m[1], dnText(m[2])); // night action reasons are read aloud (the old one-line formats have no reasoning)
+  else { d.innerHTML = dnText(a.html, esc); if ((m = t.match(/^\[(?:Doctor|Sheriff) ([\w-]+)\] (I .+)$/))) say(m[1], dnText(m[2])); // night action reasons are read aloud (the old one-line formats have no reasoning)
+    else if ((m = t.match(/^\[Vigilante ([\w-]+)\] (.+)$/))) { // the Vigilante's line does not always start with "I " ("I'm holding fire...", "<name> is the only ... I'm taking the shot"), so every form is read, minus the bracketed numbers
+      const w = m[2].replace(/\s*\(top suspect[^)]*\)\s*$/, '').trim(), s = w.match(/^shoots ([\w-]+)$/);
+      say(m[1], s ? 'I shoot ' + dn(s[1]) + '.' : /^holds fire$/.test(w) ? 'I hold my fire tonight.' : dnText(w));
+    }
     if (a.flags.includes('2') || kind === 'private') d.classList.add('dim'); if (kind === 'mafia') d.classList.add('red'); }
   log.append(d);
   if (mode === 'replay') { if ((m = t.match(/^([\w-]+) died\.$/)) || (m = t.match(/^([\w-]+) is executed/))) { const p = (info?.players || []).find(q => q.name === m[1]); if (p) { p.alive = false; drawRoster(info.players); } } }
@@ -351,15 +362,23 @@ function buildLobby(h){
   const saved = store.get('mafia-setup') || {};
   const d = Object.assign({}, h.defaults, saved.provider === h.provider ? saved.cfg : {});
   { // the browser remembers your last setup: move seat names saved before the rename onto the new IDs, and drop seats that no longer exist (Mistral Small)
-    const OLD = { 'chatgpt-luna': 'gpt-luna', 'chatgpt-terra': 'gpt-terra', 'gemini-flash': 'gemini-hydrogen', 'gemini-lite': 'mistral-nemo', mistral: 'mistral-nemo' }, GONE = new Set(['mistral-small']);
+    const OLD = { 'chatgpt-luna': 'chatgpt', 'gpt-luna': 'chatgpt', 'claudia-haiku': 'claude', 'mistral-nemo': 'mistral', 'gemini-lite': 'mistral' }, GONE = new Set(['mistral-small', 'gpt-terra', 'chatgpt-terra', 'claude-sonnet', 'gemini-hydrogen', 'gemini-flash']);
     const fix = n => { const k = String(n).toLowerCase(); if (GONE.has(k)) return null; const t = OLD[k] || k; return h.allNames.includes(t) ? t : (h.allNames.includes(n) ? n : (OLD[k] || k === 'milkshake' ? t : n)); };
-    d.names = [...new Set((d.names || []).map(fix).filter(Boolean))];
+    d.names = [...new Set((d.names || []).map(fix).filter(n => n && String(n).toLowerCase() !== 'milkshake'))];
     if (d.modelMap && typeof d.modelMap === 'object') { const mm = {}; for (const [n, m] of Object.entries(d.modelMap)) { const t = fix(n); if (t && !/^lmstudio/i.test(String(m))) mm[t] = m; } d.modelMap = mm; }
     if (/^milkshake$/i.test(d.name || '')) d.name = 'milkshake';
   }
   const picked = new Set(d.names && d.names.length ? d.names : []);
   const cast = $('cast'); cast.innerHTML = '';
   const extra = (d.names || []).filter(n => !h.allNames.includes(n));
+  { // Milkshake (you) sits in the same list as the AIs: ticked = you take a seat, unticked = just watch
+    const row = document.createElement('div'); row.className = 'seat';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'c_milkshake'; cb.className = 'me'; cb.dataset.name = 'milkshake'; cb.checked = d.human !== false; cb.onchange = count;
+    const lb = document.createElement('label'); lb.htmlFor = cb.id; lb.textContent = 'Milkshake'; lb.title = 'You. Ticked = you take a seat (always as Milkshake). Unticked = just watch an AI-only game with all roles visible.'; lb.style.color = colorOf('milkshake');
+    const tag = document.createElement('span'); tag.className = 'note'; tag.style.flex = '1'; tag.textContent = 'you (human)';
+    row.append(cb, lb, tag); cast.append(row);
+  }
+  const meRow = cast.lastChild; // Milkshake sits right after the first seat, as in the seat names doc
   for (const n of [...h.allNames, ...extra]) {
     const row = document.createElement('div'); row.className = 'seat';
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'c_' + n; cb.dataset.name = n; cb.checked = picked.has(n); cb.onchange = count;
@@ -377,7 +396,7 @@ function buildLobby(h){
     };
     row.append(cb, lb, sel); cast.append(row);
   }
-  document.querySelector(`input[name=seat][value=${d.human ? 'play' : 'watch'}]`).checked = true;
+  cast.insertBefore(meRow, cast.children[2] || null);
   $('myName').value = 'milkshake';
   $('disguise').checked = d.disguise !== false; $('vig').checked = d.vigilante !== false; $('jester').checked = d.jester !== false; $('serial').checked = !!d.serial; $('lover').checked = !!d.lover; $('vigStyle').value = d.vigStyle || 'bold'; $('myRole').value = d.role || 'random';
   (document.querySelector(`input[name=mafia][value="${d.mafia || 0}"]`) || document.querySelector('input[name=mafia][value="0"]')).checked = true;
@@ -389,14 +408,15 @@ function buildLobby(h){
   $('rndN').value = Math.max(6, [...document.querySelectorAll('#cast input')].filter(c => c.checked).length);
   count();
 }
-const seatBoxes = () => [...document.querySelectorAll('#cast input[type=checkbox]')];
-const playing = () => document.querySelector('input[name=seat]:checked').value === 'play';
+const seatBoxes = () => [...document.querySelectorAll('#cast input[type=checkbox]:not(.me)')];
+const playing = () => { const b = $('c_milkshake'); return b ? b.checked : true; };
 function randomCast(n){ const all = seatBoxes(), b = all.slice().sort(() => Math.random() - .5); all.forEach(c => c.checked = false); b.forEach((c, i) => c.checked = i < n); count(); }
 function count(){
   const ai = seatBoxes().filter(c => c.checked).length, total = ai + (playing() ? 1 : 0);
   $('count').textContent = `${ai}  (total ${total})`; $('count').classList.toggle('bad', total < 7 || total > 15);
   $('discNote').textContent = `× players alive = ${Math.max(2, Math.round((+$('disc').value || 1.75) * total))} messages on day 1`;
   mafiaCheck(total);
+  $('roleRow').style.display = playing() ? '' : 'none';
   return total;
 }
 // Mafia wins on parity. After the night kill and one wrong execution, town has (total - mafia - 2) left; if that is <= mafia, Day 1 can end the game.
@@ -416,7 +436,7 @@ function readCfg(){
 }
 $('lobby').addEventListener('change', count); $('disc').addEventListener('input', count);
 $('rndBtn').onclick = () => randomCast(Math.min(15, Math.max(1, +$('rndN').value || 6)));
-$('allBtn').onclick = () => { seatBoxes().forEach(c => c.checked = true); count(); };
+$('allBtn').onclick = () => { const room = 15 - (playing() ? 1 : 0); seatBoxes().forEach((c, i) => c.checked = i < room); count(); }; // never more than 15 players in total
 $('noneBtn').onclick = () => { seatBoxes().forEach(c => c.checked = false); count(); };
 $('defModels').onclick = () => { $('models').value = (info.models || []).join(', '); ; syncSeatModels(); };
 function syncSeatModels(){ // the dropdown on every seat offers whatever is in the "Models in rotation" box (plus anything custom already chosen)
@@ -470,7 +490,13 @@ slider.addEventListener('input', () => { setTone(+slider.value); fetch('/input',
 $('notesT').onchange = () => document.body.classList.toggle('nonotes', !$('notesT').checked);
 $('newBtn').onclick = async () => { $('newBtn').disabled = true; await fetch('/restart', { method: 'POST' }).catch(()=>{}); $('conn').textContent = 'starting a new game…'; };
 
+const HELD = []; // while paused, the screen freezes: events that arrive are kept here and replayed in order on Resume
 function onEvent(ev){
+  if (ev.t === 'hello') HELD.length = 0;
+  else if (PAUSED && ev.t !== 'pause' && ev.t !== 'caughtUp') { HELD.push(ev); return; }
+  onEventNow(ev);
+}
+function onEventNow(ev){
   if (ev.t === 'hello') { // a fresh connection: the server now replays the whole game so far
     DISP = ev.display || {}; ACT = ev.actual || {}; loadSpriteList(); info = ev; gameOver = ev.phase === 'over'; me = null; meAlive = false; known = new Set(); mode = 'live';
     clearLog(); clearPrompt(); $('roster').innerHTML = ''; $('newBtn').disabled = false; $('notesL').classList.add('hide'); VX.mute = true; vxTell();
@@ -487,6 +513,7 @@ function onEvent(ev){
   else if (ev.t === 'state') { me = ev.me; meAlive = ev.meAlive; known = new Set(ev.players.map(p => p.name)); drawRoster(ev.players); { const mine = ev.players.find(p => p.you); $('role').textContent = mine && mine.role ? 'you: ' + mine.role : ev.me ? '' : 'spectating'; } talking = !!ev.talk; if (ev.over && !ev.talk) gameOver = true; if (view !== 'game') show('game'); else layoutDock(); }
   else if (ev.t === 'prompt') showPrompt(ev);
   else if (ev.t === 'promptDone') clearPrompt();
+  else if (ev.t === 'pause') setPausedUI(ev.on);
   else if (ev.t === 'urgency') setTone(ev.n);
   else if (ev.t === 'hand') { handOn = !!ev.on; const b = $('handBtn'); b.classList.toggle('on', handOn); b.textContent = handOn ? '✋ hand up (click to lower)' : '✋ Let me speak'; }
   else if (ev.t === 'queued') { const b = $('qBtn'); b.classList.toggle('hide', !ev.n); b.textContent = `✕ ${ev.n} waiting`; }
@@ -537,14 +564,14 @@ function openReplay(game, title){
   let i = 0; const lines = game.transcript;
   const step = () => { if (i >= lines.length) return false; const x = lines[i++]; addLine(x.line, x.t === 'public' ? undefined : x.t); log.scrollTop = log.scrollHeight; return true; };
   // Playback: with Voices on, the next line waits until the current one has been read aloud; otherwise one line every 0.7s.
-  const stop = () => { replayTimer = null; play.textContent = '▶ play'; if (window.speechSynthesis && VX.on) { VX.q = []; VX.busy = false; speechSynthesis.cancel(); vxDrain(); } };
+  const stop = () => { replayTimer = null; play.textContent = '▶ play'; if (window.speechSynthesis && VX.on) { VX.q = []; VX.busy = false; vxCancel(); vxDrain(); } };
   const run = async tok => { VX.mute = false; while (replayTimer === tok && mode === 'replay') { if (!step()) break; if (VX.on) { await vxIdle(); await new Promise(r => setTimeout(r, 250)); } else await new Promise(r => setTimeout(r, 700)); } if (replayTimer === tok) { replayTimer = null; play.textContent = '▶ play'; } };
   const play = mk('▶ play', () => { if (replayTimer) stop(); else { if (i >= lines.length) { i = 0; clearLog(); info.players.forEach(p => p.alive = true); drawRoster(info.players); } play.textContent = '⏸ pause'; run(replayTimer = {}); } });
   const all = mk('show all', () => { stop(); VX.mute = true; while (step()); VX.mute = false; });
   w.append(lab, play, all, mk('← other replays', () => { stop(); $('repBtn').onclick(); view = 'replays'; }), mk('✕ close replay', leaveReplay));
   VX.mute = true; while (step()); VX.mute = false; log.scrollTop = 0;
 }
-function leaveReplay(){ replayTimer = null; if (window.speechSynthesis && VX.on) { VX.q = []; VX.busy = false; speechSynthesis.cancel(); vxDrain(); } mode = 'live'; $('watch').innerHTML = ''; if (location.protocol === 'file:') { clearLog(); show('replays'); } else connect(); }
+function leaveReplay(){ replayTimer = null; if (window.speechSynthesis && VX.on) { VX.q = []; VX.busy = false; vxCancel(); vxDrain(); } mode = 'live'; $('watch').innerHTML = ''; if (location.protocol === 'file:') { clearLog(); show('replays'); } else connect(); }
 
 // ================= TOWN VIEW (canvas, drawn from the same game lines as the log) =================
 const T = { talk: false, scene: 'day', players: [], speaker: null, actor: null, target: null, text: '', votes: {}, over: null, sprites: {}, list: null, listVer: 0, fade: 0 };
@@ -579,9 +606,8 @@ function getSprite(p){
   let e = T.sprites[p.name]; if (e) return e;
   if (!T.list && location.protocol !== 'file:') return { img: null, ok: false, color: null }; // list not loaded yet (page refresh): don't cache a miss
   e = T.sprites[p.name] = { img: null, ok: false, color: null };
-  // Body colour = the average of the four corners of the sprite. One exception: Milkshake 6.8 always wears #EC7578 (the same as the sprite's background).
-  const FIXED = { milkshake: '#ec7578' }[normKey(p.name)];
-  if (FIXED) e.color = FIXED;
+  // Body colour = the average of the four corners of the sprite, for every seat (Milkshake too).
+  const FIXED = null;
   const f = spriteFile(p); if (!f) return e;
   const im = new Image();
   im.onload = () => { e.ok = true; if (!FIXED) try { e.color = cornerColor(im); } catch {} };
@@ -748,7 +774,7 @@ $('skinFile').onchange = async e => {
   await skinLoad();
 };
 // ---- body styles for everyone. To add a style: add its name to BODIES here, then add a builder in town3d.js (bodyFor for skins, ROBOT_STYLES for robots3d.js designs) ----
-const BODIES = [['robots', 'Robots'], ['default', 'Default'], ['minecraft', 'Minecraft']];
+const BODIES = [['default', 'Default'], ['minecraft', 'Minecraft'], ['astronaut', 'Astronaut'], ['robot4', 'Robot']];
 var BODY = (BODIES.find(b => b[0] === store.get('mafia-bodies')) || BODIES[0])[0]; t3api.bodies = BODY;
 var AISK = {}, aiSkinFiles = null; // Minecraft skins in the skins folder: normalised player name -> loaded image (only these players get a skin)
 const normN = n => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -763,7 +789,8 @@ t3api.aiSkin = p => AISK[normN(p.name)] || null;
 const TSTYLES = [['scifi', 'Sci-fi'], ['classic', 'Classic']];
 var TSTYLE = 'scifi'; // the sci-fi town is the only town style t3api.townStyle = TSTYLE; t3api.isSpeaking = isSpeaking;
 function townStyleLabel(){ t3api.townStyle = TSTYLE; }
-function bodyLabel(){ townStyleLabel(); const b = $('bodyBtn'); b.textContent = 'Bodies: ' + BODIES.find(x => x[0] === BODY)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.bodies = BODY; }
+$('r4Btn').onclick = () => window.open('/colours', '_blank');
+function bodyLabel(){ $('r4Btn').classList.toggle('hide', BODY !== 'robot4' || location.protocol === 'file:'); townStyleLabel(); const b = $('bodyBtn'); b.textContent = 'Bodies: ' + BODIES.find(x => x[0] === BODY)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.bodies = BODY; }
 $('bodyBtn').onclick = () => { BODY = BODIES[(BODIES.findIndex(b => b[0] === BODY) + 1) % BODIES.length][0]; store.set('mafia-bodies', BODY); if (BODY === 'minecraft') aiSkinsLoad(); bodyLabel(); };
 if (BODY === 'minecraft') aiSkinsLoad();
 if (location.protocol !== 'file:') skinLoad();
@@ -823,20 +850,23 @@ requestAnimationFrame(townFrame);
 function decorateLobby(){
   const set = (img, name, you) => { const f = spriteFile({ name, you }); if (f && T.list) { img.src = '/sprites/' + encodeURIComponent(f); img.style.visibility = 'visible'; } else img.style.visibility = 'hidden'; };
   for (const row of document.querySelectorAll('#cast .seat')) { let im = row.querySelector('img.thumb'); if (!im) { im = document.createElement('img'); im.className = 'thumb'; row.insertBefore(im, row.firstChild.nextSibling ? row.children[1] : null); } set(im, row.querySelector('input').dataset.name, false); }
-  const my = $('myThumb'); if (my) set(my, $('myName').value.trim() || 'milkshake', true);
 }
 // view switch
 function applyView(){ const logv = store.get('mafia-view') === 'log'; document.body.classList.toggle('logview', logv); $('viewBtn').textContent = logv ? 'Town view' : 'Log view'; }
 $('viewBtn').onclick = () => { store.set('mafia-view', document.body.classList.contains('logview') ? 'town' : 'log'); applyView(); };
 $('myName').addEventListener('input', () => { decorateLobby(); });
 for (const r of document.querySelectorAll('input[name=mafia]')) r.addEventListener('change', () => mafiaCheck());
-for (const r of document.querySelectorAll('input[name=seat]')) r.addEventListener('change', () => { mafiaCheck(); $('roleRow').style.display = playing() ? '' : 'none'; });
-$('roleRow').style.display = playing() ? '' : 'none';
 applyView();
 
 
 // ---------- voices (Web Speech API) ----------
 const VX = { cur: null, on: false, q: [], busy: false, voices: [], all: [], map: {}, waiters: [], mute: false };
+VX.dg = false; VX.dgSeats = []; VX.tok = 0; VX.audio = null; // Deepgram engine on/off, a counter that cancels in-flight audio, the clip playing now
+function vxCancel(){ VX.tok++; if (VX.audio) { try { VX.audio.pause(); } catch {} VX.audio = null; } try { speechSynthesis.cancel(); } catch {} } // stops browser speech AND a Deepgram clip
+const dgLabel = () => { $('dgBtn').textContent = 'Engine: ' + (VX.dg ? 'Deepgram' : 'browser'); };
+async function dgInit(){ if (location.protocol === 'file:') return; try { const j = await (await fetch('/ttsstatus')).json(); if (j && j.available) { VX.dgSeats = j.seats || []; $('dgBtn').classList.remove('hide'); VX.dg = store.get('mafia-dg') === '1'; dgLabel(); dgTitle(j); } } catch {} }
+const dgTitle = j => { $('dgBtn').title = `Voice engine: browser voices (free) or Deepgram. Deepgram so far this run: ${j.chars} characters (about $${j.cost}).`; };
+const dgFetch = (name, text) => fetch('/tts', { method: 'POST', body: JSON.stringify({ seat: vxId(name), text }) }).then(r => r.ok ? r.blob() : Promise.reject()).then(b => URL.createObjectURL(b)).catch(() => null); // null = Deepgram failed, the browser voice reads this line
 let VCFG = store.get('mafia-voicecfg') || {}; // your own picks: { seat: { voice, pitch, rate } }; a seat with nothing here keeps its automatic voice
 function vxLoad(){ if (!window.speechSynthesis) return; const all = speechSynthesis.getVoices(); const en = all.filter(v => /^en/i.test(v.lang)); VX.voices = (en.length ? en : all).slice().sort((a, b) => a.name.localeCompare(b.name)); VX.all = all.slice().sort((a, b) => a.name.localeCompare(b.name)); VX.map = {}; }
 // a line may name a seat by ID, display name, real name or an OLD capitalised name (replays of older games): they all pick the same voice entry
@@ -856,7 +886,7 @@ function vxPick(name){
 }
 function say(name, text, mafia){
   if (!VX.on || VX.mute || !window.speechSynthesis) return; // VX.mute: history after a refresh and "show all" in a replay are never read aloud
-  VX.sayN = (VX.sayN || 0) + 1; VX.q.push({ name, text: spoken(text.replace(/[*_`#]/g, '')), mafia }); vxNext();
+  VX.sayN = (VX.sayN || 0) + 1; const it = { name, text: spoken(text.replace(/[*_`#]/g, '')), mafia }; if (VX.dg && VX.dgSeats.includes(vxId(name))) it.p = dgFetch(name, it.text); VX.q.push(it); vxNext(); // with Deepgram the clip downloads while earlier lines are still playing
 }
 function vxIdle(){ // resolves once everything queued has been spoken (straight away when Voices are off)
   if (!VX.on || (!VX.busy && !VX.q.length)) return Promise.resolve();
@@ -865,13 +895,29 @@ function vxIdle(){ // resolves once everything queued has been spoken (straight 
 function vxDrain(){ if (!VX.busy && !VX.q.length) { const w = VX.waiters; VX.waiters = []; w.forEach(f => f()); } }
 function vxTell(){ if (location.protocol !== 'file:') fetch('/voice', { method: 'POST', body: JSON.stringify({ on: VX.on, cid: CID }) }).catch(() => {}); }
 function vxNext(){
-  if (VX.busy) return; if (!VX.q.length) return vxDrain(); const it = VX.q.shift(), o = vxPick(it.name);
+  if (VX.busy || PAUSED) return; // paused: the line being spoken finishes, then nothing new starts
+  if (!VX.q.length) return vxDrain(); const it = VX.q.shift(), o = vxPick(it.name);
+  if (it.p) { // Deepgram: wait for the clip (already downloading), play it; if it failed, read the line with the browser voice
+    VX.busy = true; VX.cur = it.name; const tok = VX.tok;
+    it.p.then(url => {
+      if (tok !== VX.tok) return; // stopped or skipped while downloading
+      if (!url) { VX.busy = false; return vxSpeakBrowser(it, o); }
+      const a = new Audio(url); a.volume = it.mafia ? 0.7 : 1; VX.audio = a;
+      let done = false; const fin = () => { if (done) return; done = true; clearTimeout(dog); try { URL.revokeObjectURL(url); } catch {} if (VX.audio === a) VX.audio = null; if (tok !== VX.tok) return; VX.busy = false; VX.cur = null; vxNext(); };
+      const dog = setTimeout(fin, 8000 + it.text.length * 140);
+      a.onended = a.onerror = fin; a.play().catch(fin);
+    });
+    return;
+  }
+  vxSpeakBrowser(it, o);
+}
+function vxSpeakBrowser(it, o){
   const u = new SpeechSynthesisUtterance(it.text); if (o.v) u.voice = o.v; u.pitch = it.mafia ? Math.max(0.5, o.pitch - 0.2) : o.pitch; u.rate = o.rate; u.volume = it.mafia ? 0.7 : 1;
   let done = false; const fin = () => { if (done) return; done = true; clearTimeout(dog); VX.busy = false; VX.cur = null; vxNext(); };
   const dog = setTimeout(() => { try { speechSynthesis.cancel(); } catch {} fin(); }, 6000 + it.text.length * 140); // some browsers never report the end of an utterance
   VX.busy = true; VX.cur = it.name; u.onend = u.onerror = fin; speechSynthesis.speak(u);
 }
-function vxSet(on){ VX.on = on; store.set('mafia-voices', on ? '1' : '0'); $('voiceBtn').textContent = 'Voices: ' + (on ? 'on' : 'off'); if (!on && window.speechSynthesis) { VX.q = []; VX.busy = false; speechSynthesis.cancel(); } if (!on) vxDrain(); vxTell(); }
+function vxSet(on){ VX.on = on; store.set('mafia-voices', on ? '1' : '0'); $('voiceBtn').textContent = 'Voices: ' + (on ? 'on' : 'off'); if (!on && window.speechSynthesis) { VX.q = []; VX.busy = false; vxCancel(); } if (!on) vxDrain(); vxTell(); }
 // ---- voice settings panel: your own voice / pitch / speed for every seat and for you ("auto" = the default voice) ----
 const vcName = () => me || ($('myName') && $('myName').value.trim()) || 'milkshake';
 const vcSeats = () => { const mine = vcName(); return [mine, ...[...new Set(info?.allNames || [])].filter(n => n !== mine).sort((a, b) => (ACT[a] || a).localeCompare(ACT[b] || b))]; };
@@ -887,6 +933,10 @@ async function vcLoadFile(){ // voice-settings.json next to the game wins over t
   } catch {}
 }
 function vcSpeak(name, text, then){
+  if (VX.dg && VX.dgSeats.includes(vxId(name))) { const tok = ++VX.tok; dgFetch(name, text).then(url => { if (tok !== VX.tok) return; if (!url) return vcSpeakBrowser(name, text, then); const a = new Audio(url); VX.audio = a; let d = false; const fin = () => { if (d) return; d = true; try { URL.revokeObjectURL(url); } catch {} if (VX.audio === a) VX.audio = null; then && then(); }; a.onended = a.onerror = fin; a.play().catch(fin); setTimeout(fin, 12000); }); return; }
+  vcSpeakBrowser(name, text, then);
+}
+function vcSpeakBrowser(name, text, then){
   if (!window.speechSynthesis) return then && then(); const o = vxPick(name), u = new SpeechSynthesisUtterance(text);
   if (o.v) u.voice = o.v; u.pitch = o.pitch; u.rate = o.rate; let done = false; const fin = () => { if (done) return; done = true; then && then(); }; u.onend = u.onerror = fin; setTimeout(fin, 9000);
   speechSynthesis.speak(u);
@@ -908,7 +958,7 @@ function vcRender(){
     if (c.voice && !have) { const o = document.createElement('option'); o.value = c.voice; o.textContent = c.voice + (VX.all.find(x => x.name === c.voice) ? '' : ' (not installed, using auto)'); sel.append(o); } sel.value = c.voice || '';
     const mkRange = (label, key, lo, hi, def) => { const w = document.createElement('label'); w.style.cssText = 'display:flex;align-items:center;gap:4px;color:var(--dim)'; const r = document.createElement('input'); r.type = 'range'; r.min = lo; r.max = hi; r.step = 0.05; r.style.width = '80px'; r.value = typeof c[key] === 'number' ? c[key] : def; const t = document.createElement('span'); t.style.cssText = 'width:34px;color:var(--fg)'; t.textContent = (+r.value).toFixed(2); r.oninput = () => { t.textContent = (+r.value).toFixed(2); (VCFG[n] = VCFG[n] || {})[key] = +r.value; vcSave(); }; w.append(label, r, t); return w; };
     sel.onchange = () => { (VCFG[n] = VCFG[n] || {}).voice = sel.value || undefined; vcSave(); vcSpeak(n, vcLine(n)); };
-    const test = document.createElement('button'); test.className = 'btn'; test.textContent = '▶'; test.title = 'hear it'; test.onclick = () => { try { speechSynthesis.cancel(); } catch {} vcSpeak(n, vcLine(n)); };
+    const test = document.createElement('button'); test.className = 'btn'; test.textContent = '▶'; test.title = 'hear it'; test.onclick = () => { vxCancel(); vcSpeak(n, vcLine(n)); };
     const rs = document.createElement('button'); rs.className = 'btn'; rs.textContent = 'default'; rs.title = 'back to the default voice for this player'; rs.onclick = () => { delete VCFG[n]; vcSave(); vcRender(); };
     row.append(nm, sel, mkRange('pitch', 'pitch', 0.5, 2, auto.pitch), mkRange('speed', 'rate', 0.6, 1.6, auto.rate), test, rs); rows.append(row);
   }
@@ -937,7 +987,7 @@ function micStart(){
   try { rec.start(); } catch { rec = null; }
 }
 if (!SR) $('micBtn').classList.add('hide'); else $('micBtn').onclick = micStart;
-$('vcfgBtn').onclick = vcOpen; $('vcClose').onclick = () => { try { speechSynthesis.cancel(); } catch {} $('vcfg').classList.add('hide'); };
+$('vcfgBtn').onclick = vcOpen; $('vcClose').onclick = () => { vxCancel(); $('vcfg').classList.add('hide'); };
 $('vcfg').addEventListener('mousedown', e => { if (e.target === $('vcfg')) $('vcClose').onclick(); });
 $('vcEn').onchange = vcRender; $('vcOn').onchange = () => vxSet($('vcOn').checked);
 $('vcCopy').onclick = async () => { vxLoad(); const en = VX.all.filter(v => /^en/i.test(v.lang)), t = en.map(v => v.name + ' | ' + v.lang + (v.localService ? '' : ' | online')).join('\n') || '(no English voices found)';
@@ -945,9 +995,40 @@ $('vcCopy').onclick = async () => { vxLoad(); const en = VX.all.filter(v => /^en
   $('vcCopy').textContent = 'copied ' + en.length + ' English voices'; setTimeout(() => $('vcCopy').textContent = 'copy English voice list', 2500); };
 $('vcReset').onclick = () => { VCFG = {}; vcSave(); vcRender(); };
 $('vcShuffle').onclick = () => { const vs = VX.voices.slice(); for (let i = vs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [vs[i], vs[j]] = [vs[j], vs[i]]; } vcSeats().forEach((n, i) => { if (vs.length) (VCFG[n] = VCFG[n] || {}).voice = vs[i % vs.length].name; }); vcSave(); vcRender(); };
-$('vcAll').onclick = () => { try { speechSynthesis.cancel(); } catch {} const q = vcSeats(); const next = () => { const n = q.shift(); if (n) vcSpeak(n, vcLine(n), next); }; next(); };
+$('vcAll').onclick = () => { vxCancel(); const q = vcSeats(); const next = () => { const n = q.shift(); if (n) vcSpeak(n, vcLine(n), next); }; next(); };
 vcLoadFile();
 if (!window.speechSynthesis) { $('voiceBtn').classList.add('hide'); $('vcfgBtn').classList.add('hide'); } else { vxLoad(); speechSynthesis.onvoiceschanged = vxLoad; }
+// ---------- Record: the tab (picture + sound) goes to a video file you download when you stop. Runs in real time, so the pauses while the models think are in the video too. ----------
+const REC = { mr: null, chunks: [], stream: null, t0: 0, tick: 0, mime: '', ext: 'webm' };
+function recPick(){
+  for (const [m, e] of [['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'mp4'], ['video/mp4', 'mp4'], ['video/webm;codecs=vp9,opus', 'webm'], ['video/webm;codecs=vp8,opus', 'webm'], ['video/webm', 'webm']]) { try { if (MediaRecorder.isTypeSupported(m)) return { m, e }; } catch {} }
+  return null;
+}
+function recLabel(){ const b = $('recBtn'); if (!REC.mr) { b.textContent = 'Record'; b.classList.remove('rec'); return; } const s = Math.floor((Date.now() - REC.t0) / 1000); b.textContent = '■ Stop ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); b.classList.add('rec'); }
+function recSave(){
+  clearInterval(REC.tick); const mr = REC.mr; REC.mr = null; try { REC.stream && REC.stream.getTracks().forEach(t => t.stop()); } catch {} REC.stream = null; recLabel();
+  if (!REC.chunks.length) return; const blob = new Blob(REC.chunks, { type: REC.mime.split(';')[0] || 'video/webm' }); REC.chunks = [];
+  const d = new Date(), p = n => String(n).padStart(2, '0'), name = `ai-mafia-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${REC.ext}`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  void mr;
+}
+$('recBtn').onclick = async () => {
+  if (REC.mr) { try { REC.mr.stop(); } catch { recSave(); } return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || typeof MediaRecorder === 'undefined') { alert('This browser cannot record the screen. Use a recent Chrome or Edge, and open the game at http://localhost (not as a file).'); return; }
+  const pick = recPick(); if (!pick) { alert('This browser has no video format it can record to.'); return; }
+  let st; try { st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true, preferCurrentTab: true, selfBrowserSurface: 'include', systemAudio: 'exclude' }); } catch { return; } // cancelled
+  if (!st.getAudioTracks().length && !confirm('No sound was shared, so this video would be silent.\n\nOK = record without sound.\nCancel = stop, then start again and tick "Share tab audio" in the browser prompt.')) { st.getTracks().forEach(t => t.stop()); return; }
+  REC.stream = st; REC.chunks = []; REC.mime = pick.m; REC.ext = pick.e;
+  let mr; try { mr = new MediaRecorder(st, { mimeType: pick.m, videoBitsPerSecond: 6000000, audioBitsPerSecond: 160000 }); } catch (e) { st.getTracks().forEach(t => t.stop()); alert('Could not start recording: ' + e.message); return; }
+  mr.ondataavailable = e => { if (e.data && e.data.size) REC.chunks.push(e.data); };
+  mr.onstop = recSave; mr.onerror = recSave;
+  st.getVideoTracks()[0].addEventListener('ended', () => { try { if (mr.state !== 'inactive') mr.stop(); } catch { recSave(); } }); // the browser's own "Stop sharing" bar
+  REC.mr = mr; REC.t0 = Date.now(); mr.start(1000); recLabel(); clearInterval(REC.tick); REC.tick = setInterval(recLabel, 1000);
+};
+if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || typeof MediaRecorder === 'undefined' || location.protocol === 'file:') $('recBtn').classList.add('hide'); // needs a recent Chrome/Edge and http://localhost
+window.addEventListener('beforeunload', e => { if (REC.mr) { e.preventDefault(); e.returnValue = ''; } }); // closing the tab would lose the recording
+$('dgBtn').onclick = async () => { VX.dg = !VX.dg; store.set('mafia-dg', VX.dg ? '1' : '0'); dgLabel(); vxCancel(); VX.q = []; VX.busy = false; vxDrain(); try { dgTitle(await (await fetch('/ttsstatus')).json()); } catch {} };
+dgInit();
 $('voiceBtn').onclick = () => vxSet(!VX.on);
 if (store.get('mafia-voices') !== '0') vxSet(true); // Voices are on by default (your last choice of off is remembered). Speech starts after your first click on the page, which the browser requires.
 
@@ -1003,6 +1084,40 @@ function thRoom(g, W, H, col, now){
   g.fillStyle = '#7a4d69'; g.beginPath(); g.roundRect(W * 0.26, H * 0.52, W * 0.09, H * 0.28, 12); g.fill(); g.beginPath(); g.roundRect(W * 0.65, H * 0.52, W * 0.09, H * 0.28, 12); g.fill(); // arms
   g.fillStyle = '#8a5a78'; g.beginPath(); g.roundRect(W * 0.3, H * 0.66, W * 0.4, H * 0.14, 10); g.fill(); // seat
 }
+// ---- therapy room in 3D: with the Astronaut or Robot body the seat is drawn by robots3d.js (WebGL) on top of the 2D room; other bodies keep the 2D figure ----
+const TH3 = { r: null, key: '', ren: null, scene: null, cam: null, holder: null, busy: false, logo: '', look: '', col: '' };
+function th3Kind(){ return ({ astronaut: 'astro', robot4: 'model:robot4.json' })[BODY] || null; }
+function th3Frame(name, e, col, speaking, now){
+  const cv = $('thStage3'), kind = th3Kind();
+  if (!kind || !window.THREE || !window.Robots) { cv.style.display = 'none'; return false; }
+  try {
+    if (!TH3.ren) {
+      TH3.ren = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true }); TH3.ren.setClearColor(0x000000, 0); TH3.ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); TH3.ren.setSize(720, 340, false);
+      TH3.ren.toneMapping = THREE.ACESFilmicToneMapping; TH3.ren.toneMappingExposure = 1.05;
+      TH3.scene = new THREE.Scene(); TH3.cam = new THREE.PerspectiveCamera(30, 720 / 340, 0.1, 50);
+      TH3.scene.add(new THREE.HemisphereLight(0xffe6c8, 0x403048, 1.2)); const dl = new THREE.DirectionalLight(0xfff0d8, 2.0); dl.position.set(-2, 4, 3); TH3.scene.add(dl);
+      TH3.holder = new THREE.Group(); TH3.scene.add(TH3.holder);
+      TH3.cam.position.set(0, 1.25, 7.6); TH3.cam.lookAt(0, 1.25, 0);   // feet land at about 80% of the picture height, on the rug
+    }
+    const key = kind + '|' + name;
+    if (TH3.key !== key && !TH3.busy) {
+      TH3.busy = true; TH3.key = key;
+      Robots.preload(kind).then(() => {
+        if (TH3.r) { TH3.holder.remove(TH3.r.group); TH3.r = null; }
+        TH3.r = Robots.build(kind, { height: 2.0, color: col, phase: 0 }); TH3.holder.add(TH3.r.group); TH3.logo = TH3.look = TH3.col = '';
+      }).catch(() => {}).finally(() => { TH3.busy = false; });
+    }
+    if (!TH3.r || TH3.key !== key) { cv.style.display = 'none'; return false; }
+    const r = TH3.r;
+    if (TH3.col !== col) { TH3.col = col; r.setColor(col); }
+    const useImg = e && e.ok && e.img, lk = useImg ? e.img.src : 'init:' + name;
+    if (TH3.logo !== lk) { TH3.logo = lk; r.setLogoSource(useImg ? e.img : initials({ name }), { bg: col }); }
+    const sk = (useImg ? decodeURIComponent(e.img.src.split('/').pop().replace(/\.[^.]+$/, '')) : name).toLowerCase() + '|' + (Robots.looksVer ? Robots.looksVer() : 0);
+    if (TH3.look !== sk && r.setLook) { TH3.look = sk; r.setLook(sk.split('|')[0]); }
+    r.update(now / 1000, speaking, 0); cv.style.display = 'block';
+    TH3.ren.render(TH3.scene, TH3.cam); return true;
+  } catch (err) { cv.style.display = 'none'; return false; }
+}
 function thStage(){
   if (view !== 'memory') return;
   const c = $('thStage'), W = c.width, H = c.height, now = performance.now(), name = MEMV.sel;
@@ -1011,7 +1126,7 @@ function thStage(){
   if (name) {
     const p = { name, alive: true, you: false }, e = getSprite(p), col = e.color || colorOf(name);
     thRoom(g2, W, H, col, now);
-    figure(p, W / 2, H * 0.86, H * 0.12, { speaking: now < TS.until, direct: true, label: false });
+    if (!th3Frame(name, e, col, now < TS.until, now)) figure(p, W / 2, H * 0.86, H * 0.12, { speaking: now < TS.until, direct: true, label: false });
     g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillStyle = '#fff'; g2.font = `600 ${Math.round(H * 0.085)}px system-ui, sans-serif`; g2.shadowColor = '#000'; g2.shadowBlur = 8; g2.fillText(dn(name), W / 2, H * 0.07);
     g2.font = `500 ${Math.round(H * 0.052)}px system-ui, sans-serif`; g2.shadowBlur = 6;
     const txt = TS.thinking ? '…' : TS.text; if (txt) { const lines = thWrap(g2, txt, W * 0.86).slice(-3), lh = H * 0.066; lines.forEach((l, i) => g2.fillText(l, W / 2, H - 14 - (lines.length - 1 - i) * lh)); }
