@@ -123,7 +123,7 @@ export const count = m => m.items.filter(i => i.kind !== 'zero').length;
 const show = i => `[${i.id}] ${KINDS[i.kind] || 'Old note'}${i.about ? ' about ' + i.about : ''}: ${i.text}`;
 export function put(m, e, g) { // one note per player: a new grudge replaces the old one about the same person
   if (e.kind === 'read') m.items = m.items.filter(i => !(i.kind === 'read' && i.about === e.about)); // the same journal read again: only the last time counts
-  if (e.kind === 'grudge') { const old = m.items.find(i => i.kind === 'grudge' && i.about === e.about); delete m.others[e.about]; if (old) { old.text = e.text; old.g = g; return old; } }
+  if (e.kind === 'grudge') { const old = m.items.find(i => i.kind === 'grudge' && i.about === e.about); delete m.others[e.about]; if (old) { old.text = e.text; old.g = g; delete old.hits; return old; } }
   const it = { id: 'm' + m.nextId++, kind: e.kind, text: e.text, g, src: e.kind === 'therapy' || e.kind === 'read' ? 'chat' : 'game', ...(e.about ? { about: e.about } : {}) }; m.items.push(it); return it;
 }
 // over the limit: the AI itself says what goes and what is glued together. If it cannot, the oldest entry that never helped goes.

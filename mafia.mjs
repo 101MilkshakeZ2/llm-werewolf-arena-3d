@@ -237,6 +237,7 @@ const readPad = () => { try { return fs.readFileSync(PAD_FILE, 'utf8'); } catch 
 const AGREED = new Set(); let journalBusy = false; // AGREED: "reader>owner", good for one reading
 const journalText = n => { if (n === 'milkshake') return readPad().trim(); const m = NAMES.includes(n) && loadLT(n); return m && (m.items.length || Object.keys(m.others).length) ? [memLines(m), ...Object.entries(m.others).map(([k, t]) => `- About ${k}: ${t}`)].join('\n') : ''; };
 const askSeat = n => async user => fromDisplay(await plainChat(modelForSeat(n), toActual(`You are ${n}, one of the players in a recurring game of Mafia. Be yourself, honest and concrete. Speak plainly.${n === 'z2' ? ' You are grumpy, sarcastic and think you are smarter than everyone, with a dry sense of humour. Keep it fun, never cruel.' : ''}`), [{ role: 'user', content: toActual(user) }], { json: true, maxTokens: 320, temp: 0.8 }) || '');
+const THERAPY_CHARS = 2000; // the longest message in a therapy chat (it used to be cut at 500 without a word)
 const THERAPY = new Map(); // seat -> [{role, content}]
 const THERAPY_MAX = 12;   // messages from you per session
 const therapySystem = (name, m) => `You are ${name}, one of the AI players in a recurring game of Mafia played between AIs (and one human). No game is running right now. The human who runs the game wants to chat with you privately, like therapy: about how you play, how past games went, what you would change, or anything at all. Be yourself. Speak naturally in 1-4 sentences, be honest about what you remember, and feel free to disagree or push back. There are no secrets to protect right now.${m && (m.items.length || Object.keys(m.others).length) ? `\nYOUR LONG-TERM MEMORY:\n${memLines(m)}${Object.keys(m.others).length ? '\nWhat you remember about other players:\n' + Object.entries(m.others).map(([n, t]) => `- ${n}: ${t}`).join('\n') : ''}` : '\nYou have no long-term memories yet.'}`;
@@ -245,6 +246,7 @@ let skipTalk = false, inTalk = false; // post game discussion: the skip button /
 let HUMAN = false, HUMAN_NAME = 'milkshake'; // set for real once the settings are final (below)
 let rl = null, rlClosed = false, onRlClose = () => {};
 const rlGone = new Promise(r => { onRlClose = r; }); // resolves when keyboard input ends (window closed / piped input ran out)
+const HUMAN_MAX = 900; // the longest message you can send, the same ceiling as the AIs have
 const queued = []; // lines you type while no question is open, each one its own message, in the order you typed them
 const qsync = () => webEmit({ t: 'queued', n: queued.length }, true);
 let handUp = false; // browser: the "Let me speak" button; counts for ONE draw of the next speaker, then resets
@@ -462,7 +464,7 @@ if (WEB) {
       if (j) {
         if (j.urgency != null) { humanUrgency = Math.min(10, Math.max(0, Math.round(Number(j.urgency)) || 0)); webEmit({ t: 'urgency', n: humanUrgency }, true); }
         if (typeof j.hand === 'boolean') setHand(j.hand && !!(human && human.alive));
-        const text = oneLine(j.text).slice(0, 400);
+        const text = oneLine(j.text).slice(0, HUMAN_MAX);
         if (text) { lastFromWeb = true; if (webWaiter) webWaiter(text); else if (!WEB) { queued.push(text); qsync(); } } // in the browser nothing is typed unasked: you press Let me speak and wait for your turn
         else if (j.blank && webWaiter) { lastFromWeb = true; webWaiter(''); }
         if (j.clearQueue) { queued.length = 0; qsync(); } // you changed your mind about what is waiting
@@ -534,13 +536,14 @@ if (WEB) {
       if (!j || !NAME_OK(String(j.name)) || j.name === 'gpt-4o' || !String(j.text || '').trim()) return sendJSON(res, 400, { ok: false });
       const hist = THERAPY.get(j.name) || []; const used = hist.filter(x => x.role === 'user').length;
       if (used >= THERAPY_MAX) return sendJSON(res, 200, { ok: true, reply: '', full: true, n: used, max: THERAPY_MAX });
-      hist.push({ role: 'user', content: String(j.text).trim().slice(0, 500) }); THERAPY.set(j.name, hist);
+      hist.push({ role: 'user', content: String(j.text).trim().slice(0, THERAPY_CHARS) }); THERAPY.set(j.name, hist);
       const m = loadLT(j.name); const out = clip(await plainChat(modelForSeat(j.name), therapySystem(j.name, m), hist, { maxTokens: 160, temp: 0.9 }), 600);
       if (!out) { hist.pop(); return sendJSON(res, 200, { ok: false, error: 'No answer from the model. Try again.' }); }
       hist.push({ role: 'assistant', content: out }); sendJSON(res, 200, { ok: true, reply: out, n: used + 1, max: THERAPY_MAX, full: used + 1 >= THERAPY_MAX });
     });
     if (req.method === 'POST' && path === '/therapy/end') return readBody(req, async j => { // the seat decides what to remember from the chat
       if (!j || !NAME_OK(String(j.name))) return sendJSON(res, 400, { ok: false });
+      while (journalBusy) await sleep(200); // both write the same memory file: one after the other
       const hist = THERAPY.get(j.name) || []; THERAPY.delete(j.name);
       if (hist.filter(x => x.role === 'user').length === 0) return sendJSON(res, 200, { ok: true, changed: false });
       if (webPhase === 'game' || ZERO.running) return sendJSON(res, 200, { ok: true, changed: false });
@@ -556,7 +559,7 @@ if (WEB) {
     const bodiesDir = new URL('./bodies/', import.meta.url), listBodies = () => { try { return fs.readdirSync(bodiesDir).filter(f => /\.json$/i.test(f) && f !== 'assign.json').sort((a, b) => a.localeCompare(b)); } catch { return []; } };
     if (req.method === 'GET' && path === '/bodies/assign') { try { return sendJSON(res, 200, JSON.parse(fs.readFileSync(new URL('./assign.json', bodiesDir), 'utf8'))); } catch { return sendJSON(res, 200, { assign: {} }); } }
     if (req.method === 'GET' && path.startsWith('/bodies/')) { // only files that are really in the folder (no path tricks)
-      const f = decodeURIComponent(path.slice(8)); if (!listBodies().includes(f)) return void res.writeHead(404).end('not found');
+      let f = ''; try { f = decodeURIComponent(path.slice(8)); } catch {} if (!f || !listBodies().includes(f)) return void res.writeHead(404).end('not found');
       try { const file = fs.readFileSync(new URL('./' + encodeURIComponent(f), bodiesDir)); return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=3600' }).end(file); } catch { return void res.writeHead(404).end('not found'); }
     }
     if (req.method === 'GET' && path === '/sprites') return sendJSON(res, 200, listSprites());
@@ -1003,11 +1006,11 @@ const RULES = FI ? RULES_FI : RULES_CLASSIC + RULES_NEW;
 // Prompt tweaks (v2): town was rarely trusting power roles. Start with --classic-prompt to switch them all off and compare.
 // Kimi said this in a therapy chat on 30 December 2026. Every seat reads it all game long and again right before it votes.
 const KIMI_RULE = 'Whose goal does this argument serve, and what fact would prove our favorite story wrong?';
-const TIPS_TEXT = TIPS ? `\nHOW TO WEIGH CLAIMS: A Sheriff who names a player and a result ("I checked X: Mafia") is the strongest evidence in the game. Do not dismiss it as bait or as "too convenient" just because of its timing. Judge a claim by whether it is consistent with the facts and with what others claim, then vote on it. A Jester exists only sometimes: mention that risk at most once, never use it as a reason to skip every vote or to ignore a specific accusation. SKIP is a respectable vote when the case is only a feeling, but never use it to dodge a specific accusation or a Sheriff result. When two players claim the same power role, one is lying${FI ? ' (except Doctor: there are two)' : ''}: compare their stories and vote one of them out. ARGUING ABOUT THE RULES: the GAME RULES above decide who is right, so check them before you call a rule invented. Getting a rule wrong is a mistake, not proof of being Mafia: never vote somebody out just for that.` : '';
+const TIPS_TEXT = TIPS ? `\nHOW TO WEIGH CLAIMS: A Sheriff who names a player and a result ("I checked X: Mafia") is the strongest evidence in the game. Do not dismiss it as bait or as "too convenient" just because of its timing. Judge a claim by whether it is consistent with the facts and with what others claim, then vote on it. A Jester exists only sometimes: mention that risk at most once, never use it as a reason to skip every vote or to ignore a specific accusation. SKIP is a respectable vote when the case is only a feeling, but never use it to dodge a specific accusation or a Sheriff result. When two players claim the same power role, one is lying${FI ? ' (except Doctor: there are two)' : ''}: compare their stories and vote one of them out. ARGUING ABOUT THE RULES: the GAME RULES above decide who is right, so check them before you call a rule invented. Getting a rule wrong is a mistake, not proof of being Mafia: never vote somebody out just for that. JUDGE VOTES, NOT STYLE: how somebody talks (pushy, quiet, repeating a question, a clumsy sentence) proves very little. Look at what they DID: who joined the winning pile again and again without a reason of their own, who voted out players that turned out Not Mafia, who defended a proven Mafia, who never gets questioned about it.${HAS_SK ? ' "NOT MAFIA" IS NOT "INNOCENT": the Serial Killer also shows up as Not Mafia, in a check and in a reveal. While a second killer is still at work, a cleared player can be that killer.' : ''}` : '';
 const ROLE_TEXT = {
   Mafia: 'You are MAFIA. Blend in, deflect suspicion and mislead the town during the day. Never admit you are Mafia. Your team is secret: in public (day talk and vote reasons) never mention your team, your partner, your teammates or the Mafia chat, never say "we" for the Mafia, and give a believable town reason for every vote, never your real one.',
   Doctor: 'You are the DOCTOR. Each night you protect one living player (yourself allowed), never the same player two nights running.' + (TIPS ? ' Keep it secret who you protect: the Mafia read the chat and will kill you. Only reveal yourself if you are about to be voted out, and then say whom you saved.' : ''),
-  Sheriff: 'You are the SHERIFF. Each night you learn if one player is Mafia or Not Mafia.' + (TIPS ? ' If you find a Mafia, claim Sheriff and name them at the next discussion, with the night you checked: the Mafia will kill you soon, so your result is worth most when the town hears it early. Share Not Mafia results too, they clear people. Stay calm and consistent if someone counter-claims. Never say you have no result, and never deny being the Sheriff and then mention a check later: the town reads that as a lie and votes you out. Either claim openly or stay quiet about checks altogether.' : ''),
+  Sheriff: 'You are the SHERIFF. Each night you learn if one player is Mafia or Not Mafia.' + (TIPS ? ' If you find a Mafia, claim Sheriff and name them at the next discussion, with the night you checked: the Mafia will kill you soon, so your result is worth most when the town hears it early. Share Not Mafia results too, they clear people. If somebody ELSE claims Sheriff, you know for certain that they are lying: say so the same day, claim openly and give ALL your checks, night by night. Waiting a day looks like you made it up. Stay calm and consistent if someone counter-claims. Never say you have no result, and never deny being the Sheriff and then mention a check later: the town reads that as a lie and votes you out. Either claim openly or stay quiet about checks altogether.' : ''),
   Vigilante: 'You are the VIGILANTE. Once per game, from Night 2 on, you may shoot a player. Never shoot yourself, a claimed power role, or a confirmed innocent.',
   Jester: 'You are the JESTER, a neutral role: you win ONLY if the town votes you out during the day, and then the game ends at once with you as the sole winner. You have no night power. If the Mafia or the Vigilante kill you at night, you lose. Get suspected and voted out, but never say you are the Jester and never be so obvious that people see through it.',
   'Serial Killer': 'You are the SERIAL KILLER, a lone neutral killer. Each night you secretly kill one player (the Mafia kill separately, and the Doctor may save either victim). The Sheriff sees you as Not Mafia. You win alone when ALL the Mafia are dead and you equal or outnumber everyone else. You are NOT on the Mafia\'s side: they are your biggest rivals. While they are alive you cannot win, and every town player you kill early helps THEM win. So first get rid of the Mafia: at night kill the player you most believe is Mafia, and by day honestly help the town find them and vote them out. Leave useful town players alone while Mafia are still alive (a Sheriff check on you says Not Mafia, so the Sheriff is no danger to you), unless one of them is about to get you voted out. Only when the Mafia are dead or almost dead, turn on the town. Pretend to be a harmless villager by day, never reveal your role, not even at the end, and keep from being voted out.',
@@ -1054,7 +1057,7 @@ const privateInfo = p => {
 // ---------- the claim sheet: what players have PUBLICLY claimed, kept by the game itself, so nobody has to dig it out of the log ----------
 function noteClaims(p, text) {
   const t = String(text || '').replace(/[’]/g, "'"), c = (g.sheet[p.name] ||= { role: '', checks: {}, saves: {} });
-  const r = t.match(/\bI(?:'m| am)(?: the| your)?(?: real| actual| true)? (Sheriff|Doctor|Vigilante|Jailor|Snitch|Mayor)\b(?!-|'s|\s+(?:cleared|checked|approved|proven|confirmed|protected|verified)\b)/i) || t.match(/\bas (?:the )?(Sheriff|Doctor|Vigilante|Jailor|Snitch|Mayor),? I\b/i); if (r) c.role = r[1][0].toUpperCase() + r[1].slice(1).toLowerCase(); else if (c.role && /\bI(?:'m| am)(?: just| only)?(?: a| the)?(?: plain| normal| regular| simple)? villager\b/i.test(t)) c.role = ''; // he took his claim back
+  const r = t.match(/\bI(?:'m| am)(?: the| your)?(?: real| actual| true)? (Sheriff|Doctor|Vigilante|Jailor|Snitch|Mayor)\b(?!-|'s|\s+(?:cleared|checked|approved|proven|confirmed|protected|verified)\b)/i) || t.match(/\bas (?:the )?(Sheriff|Doctor|Vigilante|Jailor|Snitch|Mayor),? I\b/i); if (r) { c.role = r[1][0].toUpperCase() + r[1].slice(1).toLowerCase(); if (c.role !== 'Mayor') g.claims[p.name] = c.role; } else if (c.role && /\bI(?:'m| am)(?: just| only)?(?: a| the)?(?: plain| normal| regular| simple)? villager\b/i.test(t)) c.role = ''; // he took his claim back
   for (const q of players) {
     if (q === p) continue; const n = q.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     let m = t.match(new RegExp(`\\bI\\b([^.!?]{0,30})\\b(?:checked|investigated)\\s+${n}\\b([^.!?]{0,45}?)\\b(not mafia|innocent|clean|clear|town|mafia|guilty${FI ? '|fire|ice' : ''})\\b`, 'i'));
@@ -1114,7 +1117,7 @@ const cleanBase = (p, s) => {
   return out.length > cap ? out.slice(0, cap).replace(/\s\S*$/, '') + '…' : out;
 };
 
-const clean = (p, s) => cleanBase(p, s);
+const clean = (p, s) => p.human ? oneLine(s).slice(0, HUMAN_MAX) : cleanBase(p, s); // what a person typed is never tidied away: cleanBase drops everything after the last . ! or ?, which once turned a whole trash talk into "MIMO 2.6!"
 const OFFCHAR = /\b(made by anthropic|i'?m (claude|an ai|a language model)|as an ai|language model|which (tier|model) i am|can'?t (reliably )?(confirm|determine) (which|what) (model|tier))/i;
 const offChar = t => OFFCHAR.test(String(t || '')) || refused(t); // broke character, or refused to play its role
 let sayHint = ''; // what a person (or the Discord channel) is being asked, when it is not a normal turn: the questions in the jail
@@ -1384,7 +1387,7 @@ async function wheel(cands, lastText = '', lastSpeaker = null) {
   if (pool.length > 1 && URGENCY !== 'full') {
     const size = URGENCY === 'light' ? 1 : 5;
     const named = pool.filter(c => lastText.toLowerCase().includes(c.name.toLowerCase()));
-    const rest = shuffle(pool.filter(c => !named.includes(c)));
+    const rest = shuffle(pool.filter(c => !named.includes(c))).sort((a, b) => (owed(b) > 0) - (owed(a) > 0)); // players who still owe an answer come first
     pool = [...named, ...rest].slice(0, Math.max(size, named.length));
     pool.sort((a, b) => String(a.model).localeCompare(String(b.model))); // same model back-to-back = fewer slow model swaps
   }
@@ -1400,6 +1403,7 @@ async function wheel(cands, lastText = '', lastSpeaker = null) {
   let weights = [];
   if (PROVIDER) weights = await Promise.all(pool.map(rateUrgency)); // cloud: ask everyone at once
   else for (const c of pool) weights.push(await rateUrgency(c)); // local: one at a time (parallel lags the CPU)
+  weights = weights.map((w, i) => w * boost(pool[i]));
   let r = Math.random() * weights.reduce((a, b) => a + b, 0);
   for (let i = 0; i < pool.length; i++) { r -= weights[i]; if (r <= 0) return pool[i]; }
   return pool[pool.length - 1];
@@ -1412,7 +1416,12 @@ const tidy = t => {
   t = t[0].toUpperCase() + t.slice(1);
   return /[.!?)"']$/.test(t) ? t : t + '.';
 };
+// Who is owed an answer today: how many DIFFERENT players named p since p last spoke. More names = more tickets in the draw, and the last message before the vote goes to a player whom several others talked about.
+const owed = p => { const L = g.dayTalk || [], i = L.map(x => x.who).lastIndexOf(p.name); return new Set(L.slice(i + 1).filter(x => x.who !== p.name && word1(p.name).test(x.text)).map(x => x.who)).size; };
+const word1 = n => new RegExp(`(?<![\\w-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i');
+const boost = p => 1 + Math.min(2, owed(p)); // x1, x2 when one player named you, x3 when two or more did
 function say(p, text) {
+  if (g.dayTalk) g.dayTalk.push({ who: p.name, text: fromDisplay(text) });
   if (p.human) text = oneLine(text);
   const plain = `${p.name}: ${text}`;
   if (p.human) setHand(false);
@@ -1716,7 +1725,7 @@ async function night() {
     if (left.length) {
       let gad = 'none';
       if (jack.human) {
-        const pickG = await choose(jack, left.map(k => ({ name: k })), `Jack of all Trades: which gadget do you use tonight (or SKIP to keep them all)? Shield = save someone, Bug = learn Mafia or not, Dart = kill someone. Gadgets left: ${left.join(', ')}.`, { allowSkip: true, night: true });
+        const pickG = left.some(k => k !== 'Dart' || g.night >= 2) && await choose(jack, left.filter(k => k !== 'Dart' || g.night >= 2).map(k => ({ name: k })), `Jack of all Trades: which gadget do you use tonight (or SKIP to keep them all)? Shield = save someone, Bug = learn Mafia or not, Dart = kill someone${g.night < 2 ? ' (not on Night 1, same rule as for the AIs)' : ''}. Gadgets left: ${left.join(', ')}.`, { allowSkip: true, night: true });
         gad = pickG && pickG !== 'SKIP' ? pickG : 'none';
       } else {
         const can = left.filter(k => k !== 'Dart' || g.night >= 2), what = { Shield: 'Shield (protect someone)', Bug: 'Bug (investigate someone)', Dart: 'Dart (kill someone)' };
@@ -1779,12 +1788,17 @@ async function night() {
   emitState();
 }
 
+// the real Sheriff hears somebody else claim his role and has not answered yet
+const fakeSheriff = p => { if (!TIPS || p.role !== 'Sheriff' || g.sheet[p.name]?.role === 'Sheriff') return ''; const f = alive().find(q => q !== p && g.sheet[q.name]?.role === 'Sheriff'); if (!f) return '';
+  const ck = p.notes.map(n => String(n).match(/^Night (\d+): you investigated (\S+) → (.+)\.$/)).filter(Boolean).map(m => `Night ${m[1]}: ${m[2]} = ${m[3]}`).join('; ');
+  return ` IMPORTANT: ${f.name} claims to be the Sheriff, but YOU are the Sheriff, so ${f.name} is lying. Do not call it "unverified" and do not wait for tomorrow: you should strongly consider saying now that you are the real Sheriff${ck ? `, with all your checks (${ck})` : ''}. Silence today will be used against you.`; };
 // Role-specific push so small models actually act on what they know
 function nudge(p) {
   if (p.role === 'Jester') return ' You are the JESTER: your only goal is to get voted out in the daytime vote. Act suspicious in a believable way (make a shaky claim, act a bit shady, dodge a question, contradict yourself once), so the town decides you are Mafia. Never say you are the Jester, and do not overdo it: a town that smells a Jester will not vote you out.';
   if (p.role === 'Sheriff') {
     const m = Object.keys(p.known || {}).find(n => GANGS.includes(p.known[n]) && byName(n)?.alive);
-    if (m) return ` IMPORTANT: your investigation proved ${m} is ${p.known[m]}. You should strongly consider saying "I am the Sheriff, I checked ${m}: ${p.known[m]}" and urging everyone to vote ${m}, unless you have a good reason to stay hidden.`;
+    if (!m) return fakeSheriff(p);
+    if (m) return ` IMPORTANT: your investigation proved ${m} is ${p.known[m]}. You should strongly consider saying "I am the Sheriff, I checked ${m}: ${p.known[m]}" and urging everyone to vote ${m}, unless you have a good reason to stay hidden.${fakeSheriff(p)}`;
   }
   if (p.role === 'Snitch' && p.heardMafia) { const m = p.heardMafia.find(n => byName(n)?.alive); if (m) return ` IMPORTANT: you overheard the real Sheriff find out that ${m} is ${byName(m).team}. If nobody has said it yet (the Sheriff may be dead), you should strongly consider telling the town what you heard, unless you have a good reason to stay hidden.`; }
   if (p.role === 'Executioner') return ` You are the EXECUTIONER: your only goal is that the town votes out ${p.target}. Build a calm, believable case with facts from the log and win others over. Never hint that you have a target.`;
@@ -1813,7 +1827,8 @@ const skipHint = () => alive().length <= 3 ? 'This may be the last vote of the g
 function voteHint(v) {
   if (v.role === 'Sheriff') {
     const m = Object.keys(v.known || {}).find(n => GANGS.includes(v.known[n]) && byName(n)?.alive);
-    if (m) return ` You proved ${m} is ${v.known[m]}, so you should normally vote ${m}.`;
+    if (m) return ` You proved ${m} is ${v.known[m]}, so you should normally vote ${m}.${fakeSheriff(v)}`;
+    return fakeSheriff(v);
   }
   if (v.role === 'Executioner' && byName(v.target)?.alive) return ` Your target is ${v.target}: you win if the town votes them out, so you should normally vote ${v.target}.`;
   if (v.role === 'Snitch' && v.heardMafia) { const m = v.heardMafia.find(n => byName(n)?.alive); if (m) return ` You overheard the real Sheriff find out that ${m} is ${byName(m).team}, so you should normally vote ${m}.`; }
@@ -1853,14 +1868,14 @@ function draftRound(budgetLeft, last) {
 async function raffleTurn(budgetLeft, last, hu, muted, pre) {
   webEmit({ t: 'busy', who: 'everyone (drafting)' }, true);
   const drafts = await ((pre && pre.last === last && pre.logLen === g.log.length) ? pre.promise : draftRound(budgetLeft, last));
-  if (hu && hu !== last && (WEB ? handUp : queued.length)) drafts.push({ p: hu, text: WEB ? null : queued[0].slice(0, 400), u: Math.max(1, humanUrgency), human: true }); // your entry: the slider urgency, only when your hand is up
+  if (hu && hu !== last && (WEB ? handUp : queued.length)) drafts.push({ p: hu, text: WEB ? null : queued[0].slice(0, HUMAN_MAX), u: Math.max(1, humanUrgency), human: true }); // your entry: the slider urgency, only when your hand is up
   webEmit({ t: 'busy', who: null }, true);
   if (!drafts.length) return null;
-  const total = drafts.reduce((a, d) => a + d.u, 0);
+  for (const d of drafts) { d.x = boost(d.p); d.w = d.u * d.x; } // named by others since you last spoke: more tickets
+  const total = drafts.reduce((a, d) => a + d.w, 0);
   let r = Math.random() * total, win = drafts[drafts.length - 1];
-  for (const d of drafts) { r -= d.u; if (r <= 0) { win = d; break; } }
-  const line = `🎟 ${drafts.map(d => `${d.p.name} ${d.u}`).join(' · ')}  →  ${win.p.name}`;
-  (WEB ? _log : console.log)(C.dim('  ' + line)); webEmit({ t: 'raffle', line }, true); // the browser gets the raffle event only: it used to show every draw twice
+  for (const d of drafts) { r -= d.w; if (r <= 0) { win = d; break; } }
+  // the draw itself is never shown, not in the browser and not in the terminal: a blackmailed player is missing from it, so the list gave away who it was
   if (win.crowd) { // the Discord seat won the draw: now the server says what it thinks (!talk) and picks the line
     const t = await speak(win.p, `Day ${g.night} discussion (${budgetLeft} messages left in total). React to what was said, share suspicions or defend yourself.${nudge(win.p)}`);
     if (!t) return null;
@@ -1868,7 +1883,7 @@ async function raffleTurn(budgetLeft, last, hu, muted, pre) {
   }
   if (win.human && WEB) { // you won the draw: now you type
     setHand(false);
-    const t = String(await speak(hu, 'Your turn.')).trim().slice(0, 400);
+    const t = String(await speak(hu, 'Your turn.')).trim().slice(0, HUMAN_MAX);
     if (!t) return null;
     win.text = t; return win;
   }
@@ -1891,7 +1906,7 @@ async function mayorAsk(when) {
 async function day() {
   const al = () => alive();
   pub(C.yel(`\n===== DAY ${g.night} =====`));
-  let budget = Math.max(2, Math.round(DISCUSSION * talkers().length)), last = null, lastText = '';
+  let budget = Math.max(2, Math.round(DISCUSSION * talkers().length)), last = null, lastText = ''; g.dayTalk = [];
   pub(C.dim(`(Discussion: ${budget} messages)`));
   const total = budget, spoke = new Set();
   let sent = 0, pre = null; // pre = the next raffle round, already drafting while the current line is spoken
@@ -1902,9 +1917,13 @@ async function day() {
     if (budget === Math.floor(total / 2) - 1) { await mayorAsk('during the discussion'); pre = null; }
     const hu = human && human.alive && g.gag !== human.name ? human : null;
     if (URGENCY !== 'full' && hu && queued.length && last !== hu) { // you typed while the AIs were thinking: say it now
-      const text = queued.shift().slice(0, 400); qsync();
+      const text = queued.shift().slice(0, HUMAN_MAX); qsync();
       say(hu, text); await pace(text); console.log(C.dim('  (sent as your message)')); spoke.add(hu); last = hu; lastText = text; sent++;
       continue;
+    }
+    if (budget === 0 && total > 2 && !(hu && handUp)) { // the last word before the vote: whoever was talked about by two or more players and could not answer yet
+      const c = talkers().filter(q => !q.human && q !== last).map(q => [owed(q), q]).filter(x => x[0] >= 2).sort((a, b) => b[0] - a[0])[0];
+      if (c) { const p = c[1], t = await speak(p, `Day ${g.night} discussion: this is the LAST message before the vote and it is yours, because several players talked about you and you have not answered yet. Answer what they said about you.${nudge(p)}`); if (t) { say(p, t); await pace(t); spoke.add(p); last = p; lastText = t; sent++; continue; } }
     }
     if (URGENCY === 'full') { // raffle mode (see raffleTurn); you still get asked directly when you are named, and you are guaranteed one turn per day
       const named = hu && !(WEB && humanUrgency === 0) && last !== hu && !queued.length && (lastText.toLowerCase().includes(hu.name.toLowerCase()) || (!WEB && !spoke.has(hu) && sent >= Math.ceil(total / 3)));
@@ -1920,6 +1939,7 @@ async function day() {
     if (t) { say(p, t); await pace(t); last = p; lastText = t; sent++; }
     else if (p.human) lastText = ''; // you passed: don't get asked again for the same message
   }
+  g.dayTalk = null;
   await mayorAsk('right before the vote');
   // Voting: everyone speaks exactly once (order via the wheel), votes are public
   queued.length = 0; qsync();
@@ -1993,8 +2013,8 @@ ${hot.length ? `Your memories that fit this moment: ${hot.map(i => `${i.id} = ${
   pub(`${x.name} is executed (${top} votes). They were: ${isMafia(x) ? C.red(tagOf(x)) : 'Not Mafia'}${x.love ? ', Lovers' : ''}.`);
   { const e = alive().find(p => p.role === 'Executioner' && p.target === x.name); // exactly what the Executioner wanted: the game ends right now and he wins alone (even when it breaks his own heart)
     if (e) { g.exeWin = e; g.facts.push(`Day ${g.night}: ${e.name} was the EXECUTIONER and ${x.name} was their target.`); heartbreak(x); const l = `${e.name} was the EXECUTIONER, and ${x.name} was their target all along!`; pub(C.yel(l)); emitState(); return pace(l); } }
-  heartbreak(x);
-  await revenge(x);
+  const broken = heartbreak(x);
+  await revenge(x); if (broken) await revenge(broken); // the Vengeful also strikes when it dies of a broken heart
   exeCheck();
   emitState();
 }
@@ -2127,7 +2147,7 @@ async function postGame(win) {
     if (skipTalk) break;
     let t = '';
     if (p.human) {
-      if (queued.length) { t = queued.shift().slice(0, 400); qsync(); }
+      if (queued.length) { t = queued.shift().slice(0, HUMAN_MAX); qsync(); }
       else t = clean(p, await ask(C.cyan(`${p.name} (you), it is TRASH TALK time. Say your piece (blank = pass; type skip to skip the rest): `), { kind: 'say', talk: true }));
       if (isSkip(t)) { skipTalk = true; break; }
       if (skipTalk) break;
