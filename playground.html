@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Mafia playground</title>
+<style>
+:root{--bg:#0d1117;--panel:#0d1117e6;--line:#30363d;--ink:#e6edf3;--dim:#9aa7b5;--go:#7ee787;--warm:#e3b341}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#000;color:var(--ink);font:15px/1.45 ui-monospace,Consolas,monospace;overflow:hidden}
+#view{position:absolute;inset:0;display:grid;place-items:center}
+#view.side{right:364px}
+@media(max-width:820px){#view.side{right:0}}
+#view canvas{max-width:100%;max-height:100%;display:block}
+aside{position:absolute;top:12px;right:12px;bottom:12px;width:min(340px,calc(100% - 24px));background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font-size:18px;color:var(--go)}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:8px}
+legend{color:var(--warm);padding:0;margin-bottom:8px}
+#cast,.row{display:flex;flex-wrap:wrap;gap:6px}
+button,select{font:inherit;color:var(--ink);background:#161b22;border:1px solid var(--line);border-radius:8px;padding:8px 11px;min-height:38px;cursor:pointer}
+button:hover{border-color:#6e7b8a}
+button[aria-pressed=true]{background:#1f3a29;border-color:var(--go)}
+#cast b{color:var(--go);margin-right:6px}
+#save{background:var(--go);color:#06210e;border-color:var(--go);font-weight:700}
+label{display:grid;grid-template-columns:1fr auto;gap:2px 8px}
+label input{grid-column:1/-1;width:100%;accent-color:var(--go)}
+label output{color:var(--dim)}
+p{margin:0;color:var(--dim);font-size:13px}
+progress{width:100%;accent-color:var(--go)}
+.off{display:none!important}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="view" class="side"><canvas id="out" width="1920" height="1080"></canvas></div>
+<aside id="panel">
+  <h1>Playground</h1>
+  <fieldset><legend>Who is in the line</legend>
+    <p>Click them in the order you want. Click again to take someone out.</p>
+    <div id="cast"></div>
+    <div class="row"><button id="all">everyone</button><button id="none">nobody</button><button id="mix">shuffle</button></div>
+    <select id="game" aria-label="Use the cast of a saved game"><option value="">cast of a saved game…</option></select>
+  </fieldset>
+  <fieldset><legend>What they do</legend><div class="row" id="pose"></div></fieldset>
+  <fieldset><legend>Camera</legend>
+    <div class="row" id="shot"></div>
+    <div class="row off" id="rshot"></div>
+    <label>seconds for the whole shot <output id="secO"></output><input type="range" id="sec" min="4" max="60" step="1"></label>
+    <label>how close <output id="zoomO"></output><input type="range" id="zoom" min="60" max="160" step="5"></label>
+  </fieldset>
+  <fieldset><legend>Place</legend><div class="row" id="place"></div>
+    <p>From the game itself</p><div class="row" id="room"></div>
+    <label id="manyL" class="off">how many people in the bunker <output id="manyO"></output><input type="range" id="many" min="1" max="150" step="1"></label>
+    <button id="more" class="off">50 more</button>
+    <p id="roomNote" class="off"></p>
+  </fieldset>
+  <fieldset><legend>Names</legend><div class="row" id="names"></div></fieldset>
+  <fieldset><legend>Video</legend>
+    <div class="row"><button id="again">play again</button><button id="hide">hide this panel (H)</button></div>
+    <button id="save">Save as video</button>
+    <progress id="bar" class="off" max="1" value="0"></progress>
+    <p id="msg" role="status">Draws every frame one by one, so the video is smooth even when this laptop is not. No sound.</p>
+  </fieldset>
+</aside>
+<script src="/three.min.js"></script>
+<script src="/robots3d.js"></script>
+<script src="/town3d.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), W = 1920, H = 1080, FPS = 30, GAP = 1.5;
+const mem = (() => { try { return JSON.parse(localStorage.getItem('mafia-playground')) || {}; } catch { return {}; } })();
+const S = Object.assign({ cast: null, pose: 'stand', shot: 'glide', sec: 12, zoom: 100, place: 'dusk', names: 'on', room: '', rshot: 'push', many: 30, roles: {}, picks: {} }, mem);
+const keep = () => { try { localStorage.setItem('mafia-playground', JSON.stringify(S)); } catch {} };
+const out = $('out'), g = out.getContext('2d'), ren = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+ren.setSize(W, H, false); ren.toneMapping = THREE.ACESFilmicToneMapping; ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 400), hemi = new THREE.HemisphereLight(0xffffff, 0x555566, 2), sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -9; sun.shadow.camera.right = 9; sun.shadow.camera.top = 9; sun.shadow.camera.bottom = -8; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
+scene.add(hemi, sun, sun.target);
+// ---- places: a sky (painted), a floor that fades into the horizon ----
+const PLACES = {
+  dusk: { sky: ['#1b1440', '#5a2a72', '#d9607a', '#ffb27a'], floor: '#3a2350', fog: '#e58a80', hemi: ['#ffd9e6', '#5a3a66', 1.9], sun: ['#ffd2a8', 2.3, -4, 5, 6], line: '' },
+  night: { sky: ['#02040c', '#070d24', '#101c46', '#1d3a78'], floor: '#0b1430', fog: '#16285a', hemi: ['#cfdcff', '#1c2650', 1.8], sun: ['#dfe8ff', 2.1, -3, 6, 5], line: '#2b7fd0' },
+  day: { sky: ['#4f9fd8', '#86c3e8', '#c2e2f0', '#eef6f2'], floor: '#b9c79a', fog: '#dcebe4', hemi: ['#ffffff', '#a5ab8c', 2.0], sun: ['#fff4dc', 2.4, -4, 7, 6], line: '' },
+};
+const floorMat = new THREE.MeshStandardMaterial({ roughness: 0.95 }), floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), floorMat); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const dome = new THREE.Mesh(new THREE.SphereGeometry(150, 32, 64), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, toneMapped: false, depthWrite: false })); dome.renderOrder = -1; scene.add(dome);
+let grid = null;
+function setPlace() {
+  const p = PLACES[S.place], c = document.createElement('canvas'); c.width = 4; c.height = 1024; const q = c.getContext('2d'), gr = q.createLinearGradient(0, 512, 0, 380); [p.fog, p.sky[3], p.sky[2], p.sky[1], p.sky[0]].forEach((x, i) => gr.addColorStop([0, 0.06, 0.32, 0.64, 1][i], x)); q.fillStyle = gr; q.fillRect(0, 0, 4, 1024); // 512 = the horizon
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (dome.material.map) dome.material.map.dispose(); dome.material.map = t; dome.material.needsUpdate = true;
+  scene.fog = new THREE.Fog(p.fog, 9, 42); floorMat.color.set(p.floor); hemi.color.set(p.hemi[0]); hemi.groundColor.set(p.hemi[1]); hemi.intensity = p.hemi[2]; sun.color.set(p.sun[0]); sun.intensity = p.sun[1];
+  if (grid) { scene.remove(grid); grid = null; } if (p.line) { grid = new THREE.GridHelper(200, 160, p.line, p.line); grid.position.y = 0.004; grid.material.transparent = true; grid.material.opacity = 0.5; scene.add(grid); }
+}
+// ---- the cast ----
+const SAY = ['I trust nobody here.', 'It was not me, I promise!', 'EVERYONE saw that!', 'Wait, maybe we are rushing.', 'Trust me, my dears.', 'Either you lied, or I did.'];
+let all = [], disp = {}, short = {}, sprites = [], line = [], simT = 0, made = {}, colours = {};
+const key = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+const img = n => new Promise(r => { const f = sprites.find(x => key(x.replace(/\.[^.]+$/, '')) === key(n)); if (!f) return r(null); const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = '/sprites/' + encodeURIComponent(f); });
+function corner(i) { const c = document.createElement('canvas'); c.width = c.height = 32; const q = c.getContext('2d', { willReadFrequently: true }); q.drawImage(i, 0, 0, 32, 32); const d = q.getImageData(1, 1, 2, 2).data; return '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join(''); }
+async function make(n, k) {
+  if (made[n]) return made[n];
+  const kind = Robots.vroidFor(n); await Robots.preload(kind).catch(() => {});
+  const i = await img(n), col = i ? corner(i) : '#8899aa', r = Robots.build(kind, { height: 1.65, color: col, phase: k * 2.1 + 1 }); r.setLook(n); if (i) r.setLogoSource(i, { bg: col }); faces[n] = { img: i, ok: !!i, color: col };
+  r.group.traverse(o => { if (o.isMesh) o.castShadow = true; }); r.group.visible = false; scene.add(r.group); return made[n] = r;
+}
+let job = 0;
+async function lineUp() {
+  const me = ++job; drawCast(); note(); keep(); const L = [];
+  for (const n of S.cast) { const r = await make(n, all.indexOf(n)); if (me !== job) return; L.push({ n, r }); }
+  for (const n in made) made[n].group.visible = false;
+  line = L; place(); restart();
+}
+let ringR = 5;
+function place() { // a line for the camera to pass, or a group photo: the short ones in front, the tall ones in the gaps behind them
+  const n = line.length; ringR = Math.max(4.8, n * 2.5 / 6.283); if (S.shot === 'spin') { line.forEach((p, i) => { p.a = i / n * Math.PI * 2; p.x = Math.sin(p.a) * ringR; p.z = Math.cos(p.a) * ringR; p.yaw = p.a + Math.PI; p.back = false; p.r.group.position.set(p.x, 0, p.z); p.r.group.visible = true; }); scene.fog.near = 14; scene.fog.far = 50; return; }
+  const two = S.shot === 'wide' && n > 5, sp = S.pose === 'dance' ? 1.9 : 1.02, front = two ? Math.ceil(n / 2) : n, by = two ? [...line].sort((a, b) => a.r.tall - b.r.tall) : line;
+  by.forEach((p, i) => { const back = i >= front, k = back ? i - front : i, m = back ? n - front : front; p.x = (k - (m - 1) / 2) * (S.shot === 'wide' ? sp : GAP); if (two) p.x = (k - (front - 1) / 2 + (back ? 0.5 : 0)) * sp - (n % 2 ? 0 : sp / 4); p.z = back ? (S.pose === 'dance' ? -2.4 : -1.15) : 0; p.back = back; p.yaw = 0; p.r.group.position.set(p.x, 0, p.z); p.r.group.visible = true; });
+  scene.fog.near = S.shot === 'wide' ? 16 : 9; scene.fog.far = S.shot === 'wide' ? 60 : 42;
+}
+// ---- one moment of the shot: t = seconds since the start ----
+const ease = x => x * x * (3 - 2 * x), cl = (x, a, b) => Math.min(b, Math.max(a, x));
+const HOLD = 0.7; // stands still a moment at both ends
+const total = () => S.sec;
+function camAt(t) {
+  const n = line.length; if (!n) return { x: 0, z: 5, y: 1.2, ly: 1.1 };
+  if (S.shot === 'spin') { const a = -t / S.sec * Math.PI * 2; return { x: 0, z: 0, y: 1.9, ly: 1.15, a }; }
+  const x0 = line[0].x, x1 = line[n - 1].x, u = cl((t - HOLD) / Math.max(0.1, S.sec - 2 * HOLD), 0, 1), far = 4.6 * 100 / S.zoom, half = Math.min((x1 - x0) / 2, GAP * 0.45);
+  if (S.shot === 'wide') { const wx = Math.max(...line.map(p => Math.abs(p.x))) + (S.pose === 'dance' ? 1.7 : 0.75), z = Math.max(5.2, wx / Math.tan(cam.fov * Math.PI / 360) / (W / H)); return { x: 0, z: z * (1.12 - 0.12 * ease(u)) * 100 / S.zoom, y: 1.75, ly: 1.05 }; }
+  if (S.shot === 'stops') { const k = u * (n - 1), i = Math.min(n - 1, Math.floor(k)), f = ease(cl((k - i - 0.45) / 0.55, 0, 1)); return { x: x0 + (i + f) * GAP * (n > 1 ? 1 : 0), z: far * 0.8, y: 1.32, ly: 1.24 }; }
+  const e = 0.07, w = u < e ? u * u / (2 * e * (1 - e)) : u > 1 - e ? 1 - (1 - u) * (1 - u) / (2 * e * (1 - e)) : (u - e / 2) / (1 - e); // steady speed, soft start and stop
+  return { x: x0 + half + (x1 - x0 - 2 * half) * w, z: far, y: 1.3, ly: 1.2 };
+}
+const v = new THREE.Vector3();
+function step(dt) { // move everybody on by dt
+  simT += dt; if (S.room) return; const c = camAt(clock);
+  line.forEach((p, i) => { const want = S.shot === 'spin' ? p.a + Math.PI : S.shot === 'wide' || S.pose === 'dance' ? 0 : cl(Math.atan2(c.x - p.x, c.z - p.z), -0.5, 0.5) * 0.8; p.yaw += (want - p.yaw) * (1 - Math.exp(-6 * dt)); p.r.group.rotation.y = p.yaw;
+    if (p.r.animate) p.r.animate({ t: simT, dt, alive: true, speaking: S.pose === 'talk', text: S.pose === 'talk' ? SAY[(i + Math.floor((simT + i * 1.3) / 4)) % SAY.length] : '', dance: S.pose === 'dance', late: S.shot === 'spin' ? Math.min(i, line.length - i) * 0.28 : i * 0.12, x: p.x, z: p.z, yaw: p.yaw }); else p.r.update(simT, S.pose === 'talk'); });
+}
+function draw() {
+  if (S.room) return drawRoom();
+  const c = camAt(clock); cam.position.set(c.x, c.y, c.z); dome.position.copy(cam.position); if (S.shot === 'spin') cam.lookAt(Math.sin(c.a) * ringR, c.ly, Math.cos(c.a) * ringR); else cam.lookAt(c.x, c.ly, 0); cam.updateMatrixWorld(); sun.target.position.set(c.x, 0, 0); const s = PLACES[S.place].sun; sun.position.set(c.x + s[2], s[3], s[4]); floor.position.x = c.x; if (grid) grid.position.x = Math.round(c.x / 1.25) * 1.25;
+  for (const p of line) p.r.group.visible = S.shot === 'wide' || S.shot === 'spin' && Math.cos(p.a - c.a) > 0.45 || S.shot !== 'spin' && Math.abs(p.x - c.x) < 5.5; // nobody off screen costs any time
+  ren.render(scene, cam); g.drawImage(ren.domElement, 0, 0, W, H);
+  if (S.names !== 'on') return;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+  for (const p of line) { if (!p.r.group.visible) continue; v.set(p.x, 1.65 * p.r.tall + 0.13, p.z); if (p.r.away) v.add(p.r.away); v.project(cam); const d = Math.hypot(c.x - p.x, c.z - p.z), fs = cl((S.shot === 'spin' ? 250 : 330) / d, 24, 84), x = (v.x * 0.5 + 0.5) * W; if (v.z > 1 || x < -400 || x > W + 400) continue;
+    const text = disp[p.n] || p.n, y = Math.max(fs * 1.2, (-v.y * 0.5 + 0.5) * H); let f = fs; g.font = `700 ${f}px "Segoe UI", system-ui, sans-serif`; const room = (S.shot === 'wide' ? (S.pose === 'dance' ? 1.9 : 1.02) : S.shot === 'spin' ? 2.4 : GAP) * 0.94 * H / 2 / Math.tan(cam.fov * Math.PI / 360) / d, w = g.measureText(text).width; if (w > room) { f *= room / w; g.font = `700 ${f}px "Segoe UI", system-ui, sans-serif`; }
+    g.lineWidth = f * 0.2; g.strokeStyle = 'rgba(0,0,0,.85)'; g.strokeText(text, x, y); g.fillStyle = '#fff'; g.fillText(text, x, y); }
+}
+let clock = 0, last = 0, busy = false;
+function restart() { if (line.length) place(); clock = 0; for (let i = 0; i < 40; i++) step(0.03); last = 0; }
+function loop(now) { requestAnimationFrame(loop); if (busy) return; const dt = last ? Math.min(0.1, (now - last) / 1000) : 0.016; last = now; if (clock < total() || (S.room ? S.room === 'town' : S.shot === 'spin')) clock += dt; for (let r = dt; r > 0; r -= 0.05) step(Math.min(0.05, r)); draw(); }
+// ---- the night rooms and the real town: the game's own 3D town (town3d.js), filmed from here ----
+const ROOMS = { mafia: 'Mafia', doctor: 'Doctor', sheriff: 'Sheriff', vigilante: 'Vigilante', serial: 'Serial Killer', jack: 'Jack of all Trades', jail: 'Jailor', blackmail: 'Blackmailer', snitch: 'Snitch', fire: 'Fire', ice: 'Ice' };
+const RCOL = { Mafia: '#ff6b61', Doctor: '#5fd68a', Sheriff: '#5cc8ff', Vigilante: '#c792ff', 'Serial Killer': '#ff8a3d', 'Jack of all Trades': '#ffd84a', Jailor: '#a9bdd3', Blackmailer: '#ff6b61', Snitch: '#d3a77c', Fire: '#ff7a2f', Ice: '#7fd4ff' };
+let town = null, TP = [], filmCam = null;
+const faces = {}, dull = { img: null, ok: false, color: null };
+function crew(room) { // who is in this room: whoever had the role in the chosen game, or else the first ones in the line
+  const role = ROOMS[room], had = S.cast.filter(n => S.roles[n] === role || (room === 'mafia' && S.roles[n] === 'Blackmailer')); if (had.length) return had;
+  if (Object.keys(S.roles).length) return []; return S.cast.slice(0, room === 'mafia' ? 3 : room === 'fire' || room === 'ice' ? 2 : 1);
+}
+const stops = () => S.room === 'cursed' ? ['mafia'] : S.room === 'tour' ? Object.keys(ROOMS).filter(r => crew(r).length) : S.room === 'town' ? ['town'] : [S.room];
+function drawRoom() {
+  if (!town) { const w = document.createElement('div'), o = document.createElement('canvas'); w.append(o); Town3D.film = true; town = Town3D.init(w, o) ? w.querySelector('#town3d') : 'none'; }
+  const list = stops(); if (town === 'none' || !list.length) { g.fillStyle = '#0d1117'; g.fillRect(0, 0, W, H); return; }
+  const each = S.sec / list.length, k = Math.min(list.length - 1, Math.floor(clock / each)), room = list[k], u = cl((clock - k * each) / each, 0, 1), isTown = room === 'town', who = isTown ? S.cast : crew(room);
+  const cursed = S.room === 'cursed', actors = cursed ? Array.from({ length: S.cast.length ? S.many : 0 }, (_, i) => i < S.cast.length ? S.cast[i] : S.cast[i % S.cast.length] + '#' + i) : who.length ? who : S.cast.slice(0, 1), real = Object.keys(S.roles).length && S.picks[room], target = S.cast.includes(real) ? real : S.cast.find(n => !actors.includes(n)) || null; // the photo on the wall: who they really picked first in that game
+  TP = (cursed ? actors : S.cast).map(n => TP.find(p => p.name === n) || { name: n, body: n.split('#')[0] }); for (const p of TP) { p.alive = true; p.role = ['mafia', 'fire', 'ice'].includes(room) && actors.includes(p.name) ? { mafia: 'Mafia', fire: 'Fire', ice: 'Ice' }[room] : null; }
+  const T = { scene: isTown ? 'day' : room, players: TP, actor: actors[0], target, jail: room === 'jail' ? target : null, speaker: null, text: '', votes: {}, over: null, talk: false };
+  Town3D.frame(T, W, H, { film: { crowd: cursed, now: simT * 1000 + 1000, talk: S.pose === 'talk', dance: S.pose === 'dance', face: S.rshot === 'face', say: n => SAY[(S.cast.indexOf(n) + Math.floor(simT / 4)) % SAY.length], cam: (name, c, at) => roomCam(c, at, actors, u) }, orbit: isTown, party: isTown && S.pose === 'dance', orbitSec: S.sec, orbitH: 4.6 - (S.zoom - 100) / 40, orbitTilt: 32 - (S.zoom - 100) / 8, townStyle: 'scifi', bodies: 'vroid', skin: null, aiSkin: () => null, getSprite: p => faces[p.body || p.name] || dull, colorOf: n => (faces[n.split('#')[0]] || dull).color || '#8899aa', initials: p => (short[p.body] || p.name).slice(0, 2).toUpperCase() });
+  g.drawImage(town, 0, 0, W, H);
+  if (S.names === 'on') { g.textAlign = 'center'; g.lineJoin = 'round'; const tag = (t, x, y, f, c) => { g.font = `700 ${f}px "Segoe UI", system-ui, sans-serif`; g.lineWidth = f * 0.2; g.strokeStyle = 'rgba(0,0,0,.85)'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };
+    for (const p of TP) { if (!p._on || !isTown && !actors.includes(p.name) || p.name.includes('#') || cursed && S.many > 12 && p !== TP[0]) continue; if (cursed) { tag(disp[p.name] || p.name, p._ax, Math.max(34, p._ay), cl(230 / p._d, 20, 44), '#fff'); continue; } const f = cl(300 / p._d, 26, 60), y = Math.max(f * (isTown ? 1.2 : 2.2), p._ay); if (isTown) tag(disp[p.name] || p.name, p._ax, y, f, '#fff'); else { tag(ROOMS[room], p._ax, y, f * 0.78, RCOL[ROOMS[room]]); tag(disp[p.name] || p.name, p._ax, y - f * 0.98, f, '#fff'); } } }
+  if (list.length > 1) { const t = clock - k * each, a = Math.max(k ? 1 - t / 0.35 : 0, k < list.length - 1 ? 1 - (each - t) / 0.35 : 0); if (a > 0) { g.fillStyle = `rgba(0,0,0,${Math.min(1, a)})`; g.fillRect(0, 0, W, H); } } // a short blink of black between two rooms
+}
+function roomCam(c, at, actors, u) { // c = where the game's own camera stands in this room: x y z, looking at x y z
+  const z = S.zoom / 100, dx = c[0] - c[3], dy = c[1] - c[4], dz = c[2] - c[5], mv = (k, turn) => { const s = Math.sin(turn), q = Math.cos(turn); return [c[3] + (dx * q + dz * s) * k, c[4] + dy * k, c[5] + (dz * q - dx * s) * k, c[3], c[4], c[5]]; };
+  if (S.room === 'cursed') { const f = 1.02 - 0.2 * ease(u), t = S.rshot === 'orbit' ? (ease(u) - 0.5) * 0.7 : 0, r = 8.6 * (S.rshot === 'push' ? f : S.rshot === 'face' ? 0.55 : 1) / z; return [Math.sin(t) * r, 3.7, -0.4 + Math.cos(t) * r, 0, 1.75, -0.4]; }
+  if (S.rshot === 'face') { const P = actors.map(at).filter(Boolean), n = P.length; if (n) { const p = P[Math.min(n - 1, Math.floor(u * n))], f = u * n - Math.min(n - 1, Math.floor(u * n)), y = 2.3 * p.tall, d = 4.1 / z, a = Math.atan2(c[0] - p.x, c[2] - p.z) + (f - 0.5) * 0.35; return [p.x + Math.sin(a) * d, y + 0.15, p.z + Math.cos(a) * d, p.x, y - 0.15, p.z]; } }
+  if (S.rshot === 'orbit') return mv(1 / z, (ease(u) - 0.5) * 0.62); if (S.rshot === 'still') return mv(1 / z, 0);
+  const o = mv((1.06 - 0.36 * ease(u)) / z, 0.08 * (u - 0.5)), P = actors.map(at).filter(Boolean), sx = P.length ? (P.reduce((s, p) => s + p.x, 0) / P.length - c[3]) * 0.45 * ease(u) : 0; o[0] += sx; o[3] += sx; return o; // drift towards whoever is in the room
+}
+// ---- video: every frame is drawn, then packed (H.264) into an .mp4 by hand ----
+function mp4(chunks, desc) {
+  const te = new TextEncoder(), u32 = n => [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255], u16 = n => [n >> 8 & 255, n & 255], flat = a => { const l = a.reduce((s, x) => s + x.length, 0), o = new Uint8Array(l); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
+  const box = (t, ...b) => { const d = flat(b.map(x => x instanceof Uint8Array ? x : new Uint8Array(x))); return flat([u32(d.length + 8), te.encode(t), d]); }, z = n => new Array(n).fill(0), n = chunks.length, TS = FPS * 512, D = n * 512, mx = [...u32(65536), ...z(12), ...u32(65536), ...z(12), ...u32(0x40000000)];
+  const ftyp = box('ftyp', te.encode('isom'), u32(512), te.encode('isomiso2avc1mp41')), size = chunks.reduce((s, c) => s + c.data.length, 0), start = ftyp.length + 8;
+  const avc1 = box('avc1', z(6), u16(1), z(16), u16(W), u16(H), u32(0x480000), u32(0x480000), u32(0), u16(1), z(32), u16(24), [255, 255], box('avcC', desc));
+  let at = start; const offs = chunks.map(c => { const o = at; at += c.data.length; return u32(o); }).flat(), keys = chunks.map((c, i) => c.key ? i + 1 : 0).filter(Boolean);
+  const stbl = box('stbl', box('stsd', z(4), u32(1), avc1), box('stts', z(4), u32(1), u32(n), u32(512)), box('stss', z(4), u32(keys.length), keys.flatMap(u32)), box('stsc', z(4), u32(1), u32(1), u32(1), u32(1)), box('stsz', z(4), u32(0), u32(n), chunks.flatMap(c => u32(c.data.length))), box('stco', z(4), u32(n), offs));
+  const minf = box('minf', box('vmhd', [0, 0, 0, 1], z(8)), box('dinf', box('dref', z(4), u32(1), box('url ', [0, 0, 0, 1]))), stbl);
+  const mdia = box('mdia', box('mdhd', z(4), z(8), u32(TS), u32(D), u16(0x55c4), z(2)), box('hdlr', z(4), z(4), te.encode('vide'), z(12), te.encode('video'), [0]), minf);
+  const trak = box('trak', box('tkhd', [0, 0, 0, 3], z(8), u32(1), z(4), u32(D), z(8), z(8), mx, u32(W * 65536), u32(H * 65536)), mdia);
+  const moov = box('moov', box('mvhd', z(4), z(8), u32(TS), u32(D), u32(65536), u16(256), z(10), mx, z(24), u32(2)), trak);
+  return new Blob([ftyp, new Uint8Array(u32(size + 8)), te.encode('mdat'), ...chunks.map(c => c.data), moov], { type: 'video/mp4' });
+}
+const say = t => { $('msg').textContent = t; };
+async function save() {
+  if (busy) { busy = 'stop'; return; } if (!line.length) return say('Put somebody in the line first.');
+  if (typeof VideoEncoder === 'undefined') return say('This browser cannot make videos. Use a recent Chrome or Edge.');
+  let cfg = null; for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028']) for (const hw of ['no-preference', 'prefer-software']) { const c = { codec, width: W, height: H, bitrate: 14e6, framerate: FPS, hardwareAcceleration: hw, avc: { format: 'avc' } }; if (!cfg && (await VideoEncoder.isConfigSupported(c).catch(() => ({}))).supported) cfg = c; }
+  if (!cfg) return say('This browser has no H.264 video maker. Try Edge or Chrome.');
+  busy = true; $('save').textContent = 'Stop'; $('bar').classList.remove('off'); const chunks = []; let desc = null, err = null;
+  const enc = new VideoEncoder({ output: (c, m) => { const d = new Uint8Array(c.byteLength); c.copyTo(d); chunks.push({ data: d, key: c.type === 'key' }); if (m && m.decoderConfig && m.decoderConfig.description) { const x = m.decoderConfig.description; desc = x instanceof ArrayBuffer ? new Uint8Array(x) : new Uint8Array(x.buffer, x.byteOffset, x.byteLength); } }, error: e => { err = e; } });
+  try {
+    enc.configure(cfg); restart(); const N = Math.round(total() * FPS), t0 = performance.now();
+    for (let i = 0; i < N && busy === true && !err; i++) {
+      clock = i / FPS; step(1 / FPS); draw(); const f = new VideoFrame(out, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close();
+      while (enc.encodeQueueSize > 4) await new Promise(r => setTimeout(r, 4));
+      if (i % 3 === 0) { $('bar').value = i / N; const left = Math.round((performance.now() - t0) / (i + 1) * (N - i) / 1000); say(`Drawing frame ${i + 1} of ${N}, about ${left} s left. Keep this tab in front.`); await new Promise(r => setTimeout(r, 0)); }
+    }
+    if (busy === true && !err) { await enc.flush(); const b = mp4(chunks, desc), a = document.createElement('a'); window.lastVideo = b; a.href = URL.createObjectURL(b); a.download = (S.room ? (S.room === 'tour' ? 'night-tour' : S.room === 'town' ? 'town' : 'room-' + S.room) : 'line-up') + '.mp4'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); say(`Saved ${a.download} (${total()} s, 1920 x 1080). It is in your Downloads.`); }
+    else say(err ? 'The video maker stopped: ' + err.message : 'Stopped. Nothing was saved.');
+  } catch (e) { say('That did not work: ' + e.message); }
+  try { enc.close(); } catch {} busy = false; $('save').textContent = 'Save as video'; $('bar').classList.add('off'); restart();
+}
+// ---- the panel ----
+function pick(id, opts, k, then) { const el = $(id); for (const [val, label] of opts) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { S[k] = val; show(); keep(); then && then(); }; b.dataset.v = val; el.append(b); } const show = () => { for (const b of el.children) b.setAttribute('aria-pressed', b.dataset.v === S[k]); }; show(); }
+pick('pose', [['stand', 'stand'], ['talk', 'talk'], ['dance', 'dance']], 'pose', restart); pick('shot', [['glide', 'glide past'], ['stops', 'stop at each'], ['wide', 'group photo'], ['spin', 'spin in a circle']], 'shot', restart);
+const swap = () => { const r = !!S.room && S.room !== 'town'; $('shot').classList.toggle('off', !!S.room); $('rshot').classList.toggle('off', !r); note(); };
+function note() { const n = $('roomNote'), nm = a => a.map(x => short[x] || x).join(', '); n.classList.toggle('off', !S.room); $('manyL').classList.toggle('off', S.room !== 'cursed'); $('more').classList.toggle('off', S.room !== 'cursed'); if (!S.room) return; if (S.room === 'cursed') { n.textContent = 'There is no limit. The first in the line gets the table. A big crowd is slow to watch, but Save as video still comes out smooth.'; return; } n.textContent = S.room === 'town' ? 'The real town: everybody in a ring, the camera turns once.' : (S.room === 'tour' ? stops().map(r => `${ROOMS[r]}: ${nm(crew(r))}`).join('. ') : `In the room: ${nm(crew(S.room)) || 'nobody had this role in that game, so ' + nm(S.cast.slice(0, 1))}`) + (Object.keys(S.roles).length ? '. These are the real roles from the saved game.' : '. Pick a saved game to use the real roles, or change the order of the line.'); }
+const clear = (id) => { for (const b of $(id).children) b.setAttribute('aria-pressed', 'false'); };
+pick('place', [['dusk', 'sunset'], ['night', 'neon night'], ['day', 'daytime']], 'place', () => { S.room = ''; keep(); clear('room'); swap(); setPlace(); restart(); });
+pick('room', [['town', 'the town'], ['mafia', 'Mafia'], ['doctor', 'Doctor'], ['sheriff', 'Sheriff'], ['vigilante', 'Vigilante'], ['serial', 'Serial Killer'], ['jack', 'Jack of all Trades'], ['jail', 'Jailor'], ['blackmail', 'Blackmailer'], ['snitch', 'Snitch'], ['fire', 'Fire'], ['ice', 'Ice'], ['tour', 'tour of all rooms'], ['cursed', 'cursed bunker']], 'room', () => { if (S.room === 'cursed' && S.pose !== 'dance') { S.pose = 'dance'; for (const b of $('pose').children) b.setAttribute('aria-pressed', b.dataset.v === 'dance'); keep(); } clear('place'); swap(); restart(); });
+pick('rshot', [['push', 'move in slowly'], ['orbit', 'swing around'], ['face', 'close on the face'], ['still', 'hold still']], 'rshot', restart); if (S.room) clear('place'); swap(); pick('names', [['on', 'show'], ['off', 'hide']], 'names');
+for (const [id, unit] of [['sec', ' s'], ['zoom', '%'], ['many', '']]) { const e = $(id), o = $(id + 'O'), show = () => { o.textContent = S[id] + unit; }; if (S[id] > +e.max) e.max = S[id]; e.value = S[id]; show(); e.oninput = () => { S[id] = +e.value; show(); keep(); if (id === 'sec') restart(); }; }
+function drawCast() { const el = $('cast'); el.replaceChildren(...all.map(n => { const b = document.createElement('button'), i = S.cast.indexOf(n); if (i >= 0) { const x = document.createElement('b'); x.textContent = i + 1; b.append(x); } b.append(short[n] || disp[n] || n); b.setAttribute('aria-pressed', i >= 0); b.onclick = () => { if (busy) return; S.cast = i >= 0 ? S.cast.filter(x => x !== n) : [...S.cast, n]; lineUp(); }; return b; })); }
+$('all').onclick = () => { S.roles = {}; S.cast = all.slice(); lineUp(); }; $('none').onclick = () => { S.roles = {}; S.cast = []; lineUp(); }; $('mix').onclick = () => { S.cast = S.cast.map(n => [Math.random(), n]).sort((a, b) => a[0] - b[0]).map(x => x[1]); lineUp(); };
+$('more').onclick = () => { S.many += 50; $('many').max = Math.max(150, S.many); $('many').value = S.many; $('manyO').textContent = S.many; keep(); }; $('again').onclick = restart; $('save').onclick = save; const flip = () => { $('view').classList.toggle('side', !$('panel').classList.toggle('off')); }; $('hide').onclick = flip;
+addEventListener('keydown', e => { if (e.key === 'h' || e.key === 'H') flip(); if (e.key === ' ' && e.target === document.body) { e.preventDefault(); restart(); } });
+(async () => {
+  const hello = await new Promise((r, no) => { const es = new EventSource('/events'); es.onmessage = m => { const j = JSON.parse(m.data); if (j.t === 'hello') { es.close(); r(j); } }; setTimeout(() => { es.close(); no(new Error('the game does not answer')); }, 8000); });
+  disp = hello.display || {}; short = hello.actual || {}; all = [...(hello.allNames || [])]; if (!all.includes('milkshake')) all.push('milkshake'); sprites = await fetch('/sprites').then(r => r.json()).catch(() => []); if (!Array.isArray(sprites)) sprites = sprites.files || [];
+  if (!Array.isArray(S.cast)) S.cast = all.slice(); S.cast = S.cast.filter(n => all.includes(n)); setPlace();
+  const G = await fetch('/games').then(r => r.json()).catch(() => []);
+  for (const x of Array.isArray(G) ? G.slice(0, 40) : []) { const o = document.createElement('option'); o.value = x.file; o.textContent = `${new Date(x.time).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}: ${String(x.winner).toLowerCase()} won, ${x.players} players`; $('game').append(o); }
+  $('game').onchange = async e => { if (!e.target.value || busy) return; const j = await fetch('/games/' + e.target.value).then(r => r.json()).catch(() => null); if (j) { S.roles = Object.fromEntries(j.players.map(p => [p.name, p.role])); S.picks = {}; for (const x of j.transcript || []) { const t = String(x.line), hit = (r, re) => { const m = !S.picks[r] && t.match(re); if (m) S.picks[r] = m[1]; }; hit('doctor', /^\[Doctor [\w-]+\] (?:I decided to protect|protects) ([\w-]+)/); hit('sheriff', /^\[Sheriff [\w-]+\] (?:I need to investigate|checks) ([\w-]+)/); hit('vigilante', /^\[Vigilante [\w-]+\] .*?(?:shoots )?([\w-]+)(?: is going down|$)/); hit('serial', /^\[Serial Killer\].*Tonight, ([\w-]+) dies/); hit('jail', /^\[Jailor [\w-]+\] I'm locking up ([\w-]+)/); hit('blackmail', /^\[Blackmailer [\w-]+\] I'm silencing ([\w-]+)/); } S.cast = j.players.map(p => p.name).filter(n => all.includes(n)); lineUp(); } };
+  await lineUp(); requestAnimationFrame(loop); window.ready = true;
+})().catch(e => say('Could not start: ' + e.message + '. Is the game window open?'));
+Object.assign(window, { PG: { S, lineUp, restart, save, setPlace, get line() { return line; }, set clock(x) { clock = x; }, step, draw, stop() { busy = 'hold'; } } });
+}
+</script>
+</body>
+</html>

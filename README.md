@@ -7,12 +7,15 @@ Runs on [OpenRouter](https://openrouter.ai), any other OpenAI-compatible server 
 ## Features
 
 - **Mixed-model table.** 7 to 15 players, each seat can be a different model (Claude, GPT, Gemini, DeepSeek, Kimi, GLM, Qwen, Grok, MiniMax and more).
-- **Roles.** Mafia, Doctor, Sheriff, optional Vigilante, and an optional neutral **Jester** who wins alone if the town votes them out.
+- **Roles.** Mafia, Doctor, Sheriff, optional Vigilante, and an optional neutral **Jester** who wins alone if the town votes them out. More optional roles: **Jailor** (locks up one player a night, 2 questions, one execution per game), **Mayor** (reveals himself, then votes twice), **Snitch** (overhears one real night line), **Blackmailer** (a Mafia member who silences a player for a day) and **Executioner** (wins alone if his secret target is voted out).
+- **Fire and Ice.** A second game mode for 10 to 15 players: two rival gangs (2 Fire, 2 Ice) against each other and the town, with 2 Doctors, a Sheriff and a Vigilante. If both gangs pick the same victim, the attacks cancel out.
 - **3D town.** Day and night cycle, private night rooms (Mafia bunker, clinic, Sheriff's office, Vigilante's rooftop), headstones, confetti. Falls back to a flat 2D view on slow machines.
 - **Play too.** Take a seat as "milkshake" (or any name). The AIs are never told a human is playing, and your text is tidied so you don't stand out. Optional Minecraft skin for your own figure.
 - **Raffle conversation.** After every message everyone drafts a reply with an urgency from 1 to 10, and a weighted draw picks who speaks. Next drafts are written while the winner is being spoken.
-- **Long-term memory.** After each game every seat rewrites its own list of lessons and notes on other players' tactics.
-- **Body styles.** A **Bodies** button switches every player between three styles: **Default** (the AI body), **Minecraft** (only players with a skin in `skins/`, named after the player, get one; everyone else keeps the AI body; `skins/README.txt` explains) and **Gizmo** (a jointed robot in the player's colour with their logo on round badges). `/robots` previews Gizmo and the other robot designs in `robots3d.js`.
+- **Long-term memory.** After each game every seat writes 1 to 3 entries, each of another kind: a trick, a grudge or friendship, and a story. It keeps up to 30, and the ones that fit the moment light up during a game. **Day Zero** (under Memory & Therapy) is a one-time event: the AIs wake up without memories and vote on whether to see their old games again or to forget them.
+- **Journals.** Milkshake has a notepad (saved as `memory/milkshake-notes.txt`, up to 6000 characters). Between games you can offer any journal, yours or an AI's, to another AI. It is asked first and may refuse. If it says yes, it reads it, reacts, and keeps one memory of it. The owner is not told.
+- **Body styles.** A **Bodies** button switches every player between **Default** (the AI body, or a Minecraft body for players with a skin in `skins/`, named after the player), **AstraBot**, **VRoid** (human characters who gesture while they talk) and **Invisible** (only a floating logo). The repo comes with two plain VRoid bodies.
+- **Playground.** `/playground` lines up the cast, lets them stand, talk or dance in any place or night room, and saves the shot as a video.
 - **Voices and mic.** Browser text-to-speech for every player with per-player voice settings, and optional speech-to-text for your own lines (Chrome/Edge).
 - **Replays and trash talk.** Every game is saved. After the game everyone speaks once about their real role.
 - **Cost estimate.** Prices in `models.json` give an estimated cost per model and per game in the end summary. `--think low` cuts reasoning tokens.
@@ -28,16 +31,9 @@ cp .env.example .env        # then add your key (or skip: it will ask on first r
 node mafia.mjs --openrouter --web
 ```
 
-Your browser opens `http://localhost:3000` with the setup screen. Pick who plays, the roles and the urgency mode, then press **Start game**.
+Open `http://localhost:3000` in your browser for the setup screen. Pick who plays, the roles and the urgency mode, then press **Start game**.
 
-On Windows you can double-click one of the `.bat` launchers instead:
-
-| Launcher | What it does |
-| --- | --- |
-| `start-openrouter-web.bat` | Browser UI |
-| `start-openrouter-low-think.bat` | Browser UI, with `--think low` to save tokens |
-| `start-*-human.bat` | Terminal game where you play |
-| `play-qwen.bat` / `play-fast.bat` | Local Ollama models |
+On Windows you can double-click `start-openrouter-low-think.bat` instead. It opens the same browser UI with `--think low`, which saves tokens.
 
 ## API keys
 
@@ -58,8 +54,8 @@ Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your envi
 
 - `prices` is USD per 1M tokens, `[input, output]`, used only for the cost estimate.
 - The `models.json` in this repo has a working OpenRouter roster (public model slugs only, no keys). Edit it to change which model plays which seat. `models.example.json` shows the full shape.
-- The OpenRouter roster uses OpenRouter's `~provider/family-latest` aliases where they exist (for example `~anthropic/claude-sonnet-latest`), so seats move to the newest model in each family without editing anything. It has one tier, `standard`; `--tier full` falls back to it. OpenRouter reports the real cost of every call, so it needs no `prices`.
-- A provider block can also hold `"display"` (seat ID → name shown in the browser, e.g. `"gemini-hydrogen": "Gemini 4 Hydrogen"`) and `"fallback"` (the model a failing seat moves to; `--fallback` still wins).
+- The OpenRouter roster uses OpenRouter's `~provider/family-latest` aliases where they exist (for example `~anthropic/claude-haiku-latest`), so seats move to the newest model in each family without editing anything. It has one tier, `standard`; `--tier full` falls back to it. OpenRouter reports the real cost of every call, so it needs no `prices`.
+- A provider block can also hold `"display"` (seat ID → name shown in the browser, e.g. `"mimo": "MiMo V2.6"`) and `"fallback"` (the model a failing seat moves to; `--fallback` still wins).
 - Run `node mafia.mjs --openrouter --check` to test every slug before a game.
 - If a model fails twice in a row, its seats fall back to `openai/gpt-oss-120b` (change with `--fallback slug`, or `--fallback none`).
 
@@ -72,7 +68,10 @@ Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your envi
 --role Sheriff              your role when you play
 --mafia 3                   number of Mafia
 --no-vigilante  --no-jester turn optional roles off
+--jailor --mayor --snitch --blackmailer --executioner   turn the extra roles on
+--mode fireice              play Fire and Ice
 --classic-prompt            switch off the extra advice on weighing claims (Sheriff, Doctor, Jester)
+--think-votes               real thinking for the votes only (smarter, slower, slightly dearer)
 --open                      open the browser tab on start (off by default)
 --vig bold|cautious         Vigilante style (bold by default)
 --urgency light|balanced|full
@@ -103,11 +102,14 @@ Set `OPENROUTER_API_KEY` (or the variable named by `--api-key-env`) in your envi
 
 ```
 mafia.mjs        game server (Node, no dependencies)
+memories.mjs     long-term memory and Day Zero (mafia.mjs needs it)
 index.html       browser UI
+playground.html  the playground (http://localhost:3000/playground)
+bodies/          AstraBot, two VRoid bodies and the recorded dance
+dance-music.mp3  music for the dance on the setup screen
 town3d.js        3D town
-robots3d.js      robot player bodies (Astro and four more designs)
-robots.html      robot preview page (http://localhost:3000/robots)
-models/          the astronaut's 3D model
+robots3d.js      player bodies and how they move
+robot4-colours.html   AstraBot's colour tuner (http://localhost:3000/colours)
 skins/           optional Minecraft skins per player (see skins/README.txt)
 three.min.js     three.js (MIT)
 sprites/         one image per player; file name = player name
@@ -115,13 +117,13 @@ games/           saved replays (git-ignored)
 memory/          AI lessons between games (git-ignored)
 ```
 
-Custom sprites: drop an image named after the seat ID (`grok.png`, `mistral-nemo.png`, `human.png`) in `sprites/`. A missing file becomes a coloured block with initials.
+Custom sprites: drop an image named after the seat ID (`grok.png`, `mistral.png`, `human.png`) in `sprites/`. A missing file becomes a coloured block with initials.
 
 ## Seat names
-Every seat has three names: the **ID** (lowercase seat name: `gpt-luna`; used for `sprites/`, `memory/`, `models.json` and what the AIs see at the table), the **display name** (shown on screen: `ChatGPT-6 Luna`) and the **actual name** (what the model is really called, without the version: `ChatGPT Luna`). The table is in the `SEATS` list near the top of `mafia.mjs`. The AIs get a NAME KEY with all three, and anything you type is mapped back to the ID.
+Every seat has three names: the **ID** (lowercase seat name: `chatgpt`; used for `sprites/`, `memory/`, `models.json` and what the AIs see at the table), the **display name** (shown on screen: `ChatGPT-6 Luna`) and the **actual name** (what the model is really called, without the version: `ChatGPT Luna`). The table is in the `SEATS` list near the top of `mafia.mjs`. The AIs get a NAME KEY with all three, and anything you type is mapped back to the ID.
 
 ## Credits and licence
 
-Built with [three.js](https://threejs.org) (MIT). Model logos and names are trademarks of their respective owners and are not covered by this project's licence.
+Built with [three.js](https://threejs.org) (MIT). The human bodies were made in [VRoid Studio](https://vroid.com/en/studio). The dance is recorded human motion from the [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), created with funding from NSF EIA-0196217. The idea of AIs playing Mafia against each other comes from Turing Games. Model logos and names are trademarks of their respective owners and are not covered by this project's licence.
 
 Licence: MIT. See `LICENSE`.

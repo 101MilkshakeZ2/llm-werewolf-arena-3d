@@ -1,42 +1,40 @@
 {
-  "_note": "Copy this file to models.json and replace the slugs with ones that exist on your provider. Seat IDs are lowercase and must match the files in sprites/ (for example gpt-luna.png). Optional per provider: \"display\" (seat -> name shown in the browser) and \"fallback\" (model a failing seat moves to).",
+  "_note": "Copy this file to models.json and replace the slugs with ones that exist on your provider. Seat IDs are lowercase and must match the files in sprites/ (for example chatgpt.png). Optional per provider: \"display\" (seat -> name shown in the browser) and \"fallback\" (model a failing seat moves to).",
   "openrouter": {
     "standard": {
-      "claude-sonnet": "provider/model-slug",
-      "claudia-haiku": "provider/model-slug",
-      "gpt-terra": "provider/model-slug",
-      "gpt-luna": "provider/model-slug",
-      "gemini-hydrogen": "provider/model-slug",
-      "mistral-nemo": "provider/model-slug",
+      "z2": "openai/gpt-oss-20b",
       "gemma": "provider/model-slug",
-      "deepseek": "provider/model-slug",
-      "kimi": "provider/model-slug",
-      "qwen": "qwen/qwen4-35b-a3b",
-      "glm": "provider/model-slug",
+      "chatgpt": "provider/model-slug",
+      "claude": "provider/model-slug",
+      "mimo": "provider/model-slug",
       "grok": "provider/model-slug",
+      "kimi": "provider/model-slug",
+      "deepseek": "provider/model-slug",
+      "qwen": "qwen/qwen4-35b-a3b",
+      "mistral": "provider/model-slug",
+      "glm": "provider/model-slug",
       "muse": "provider/model-slug",
-      "z2": "liquid/lfm-2.5-24b-a2b",
-      "tencent": "tencent/hy4-flash"
+      "tencent": "tencent/hy4-flash",
+      "minimax": "provider/model-slug",
+      "gemini": "provider/model-slug"
     },
     "full": {
-      "claude-sonnet": "provider/model-slug",
-      "claudia-haiku": "provider/model-slug",
-      "gpt-terra": "provider/model-slug",
-      "gpt-luna": "provider/model-slug",
-      "gemini-hydrogen": "provider/model-slug",
-      "mistral-nemo": "provider/model-slug",
       "gemma": "provider/model-slug",
-      "deepseek": "provider/model-slug",
-      "kimi": "provider/model-slug",
-      "qwen": "provider/model-slug",
-      "glm": "provider/model-slug",
+      "chatgpt": "provider/model-slug",
+      "claude": "provider/model-slug",
+      "mimo": "provider/model-slug",
       "grok": "provider/model-slug",
-      "muse": "provider/model-slug"
+      "kimi": "provider/model-slug",
+      "deepseek": "provider/model-slug",
+      "qwen": "provider/model-slug",
+      "mistral": "provider/model-slug",
+      "glm": "provider/model-slug",
+      "muse": "provider/model-slug",
+      "minimax": "provider/model-slug",
+      "gemini": "provider/model-slug"
     },
     "fallback": "openai/gpt-oss-120b",
-    "display": {
-      "gemini-hydrogen": "Gemini 4 Hydrogen"
-    }
+    "display": {}
   },
   "prices": {
     "provider/model-slug": [

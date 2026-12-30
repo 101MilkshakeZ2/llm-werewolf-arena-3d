@@ -72,10 +72,10 @@
     "eyes": "#ff63d4",
     "mouth": "#ac2bae"
   },
-  "nemotron": {
+  "gemini": {
     "visor": "#424242",
-    "eyes": "#8397a7",
-    "mouth": "#465664"
+    "eyes": "#ffd6ec",
+    "mouth": "#de92b3"
   },
   "qwen": {
     "visor": "#424242",

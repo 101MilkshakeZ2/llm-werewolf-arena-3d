@@ -74,8 +74,8 @@ $('shuf').onclick = () => { const h = () => '#' + [0, 0, 0].map(() => Math.floor
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0e1218); const cam = new THREE.PerspectiveCamera(30, 1, .1, 50);
   scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x30384a, 1.3)); const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(2, 4, 3); scene.add(dl);
   const floor = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), new THREE.MeshBasicMaterial({ color: 0x151c26 })); floor.rotation.x = -Math.PI / 2; scene.add(floor);
-  await Robots.preload('model:robot4.json');
-  robot = Robots.build('model:robot4.json', { height: 2.4, color: '#6a8cff' }); const holder = new THREE.Group(); holder.add(robot.group); scene.add(holder);
+  await Robots.preload('vroid:robonaut.json');
+  robot = Robots.build('vroid:robonaut.json', { height: 2.4, color: '#6a8cff' }); const holder = new THREE.Group(); holder.add(robot.group); scene.add(holder);
   let yaw = 0, drag = false, lx = 0; cv.onpointerdown = e => { drag = true; lx = e.clientX; cv.setPointerCapture(e.pointerId); }; cv.onpointerup = () => drag = false; cv.ondblclick = () => { yaw = 0; }; cv.onpointermove = e => { if (drag) { yaw += (e.clientX - lx) * .01; lx = e.clientX; } };
   const logoSeat = () => seats.find(s => s.key === sel); let lastLogo = null;
   function frame(t){ const w = cv.clientWidth, h = cv.clientHeight; if (cv.width !== w * devicePixelRatio) { renderer.setPixelRatio(devicePixelRatio); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }

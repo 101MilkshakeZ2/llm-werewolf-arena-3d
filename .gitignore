@@ -4,8 +4,17 @@ games/
 voice-settings.json
 skin.png
 skin.json
+skins/milkshake.png
 node_modules/
 *.log
 
 # download bundles made for the user (the zip of this repo), never committed
 *.zip
+
+# VRoid characters: the .vrm they come from says "Redistribution_Prohibited", so they stay off the public repo
+bodies/vroid-*.json
+*.vrm
+
+# recordings: ours only
+*VODS/
+*.mp4

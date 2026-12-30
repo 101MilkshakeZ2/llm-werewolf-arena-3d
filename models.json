@@ -1,31 +1,58 @@
 {
   "openrouter": {
     "standard": {
-      "claude-sonnet": "~anthropic/claude-sonnet-latest",
-      "claudia-haiku": "~anthropic/claude-haiku-latest",
-      "gemini-hydrogen": "~google/gemini-hydrogen-latest",
-      "mistral-nemo": "mistralai/mistral-nemo",
-      "gpt-terra": "~openai/gpt-terra-latest",
-      "gpt-luna": "~openai/gpt-luna-latest",
-      "grok": "~x-ai/grok-latest",
-      "kimi": "~moonshotai/kimi-latest",
-      "deepseek": "~deepseek/deepseek-flash-latest",
-      "glm": "~z-ai/glm-flash-latest",
-      "qwen": "qwen/qwen4-35b-a3b",
-      "muse": "meta/muse-ember",
+      "z2": "meta-llama/llama-3.3-70b-instruct",
       "gemma": "google/gemma-4-31b-it",
-      "z2": "liquid/lfm-2.5-24b-a2b",
-      "tencent": "tencent/hy4-flash"
+      "chatgpt": "~openai/gpt-luna-latest",
+      "claude": "~anthropic/claude-haiku-latest",
+      "mimo": "xiaomi/mimo-v2.6-flash",
+      "grok": "x-ai/grok-4.3",
+      "kimi": "moonshotai/kimi-k3.2-flash",
+      "deepseek": "~deepseek/deepseek-flash-latest",
+      "qwen": "qwen/qwen4-35b-a3b",
+      "mistral": "mistralai/mistral-5-flash",
+      "glm": "~z-ai/glm-flash-latest",
+      "muse": "meta/muse-ember-1.1",
+      "tencent": "tencent/hy4.1-flash",
+      "minimax": "minimax/minimax-m3.1-flash",
+      "gemini": "google/gemini-3.5-flash-lite"
     },
     "fallback": "openai/gpt-oss-120b",
-    "display": {
-      "gemini-hydrogen": "Gemini 4 Hydrogen"
-    }
+    "backups": {
+      "meta-llama/llama-4-scout": ["meta-llama/llama-3.3-70b-instruct", "mistralai/ministral-14b-2512"],
+      "meta-llama/llama-3.3-70b-instruct": ["mistralai/ministral-14b-2512"]
+    },
+    "display": {},
+    "effort": { "kimi": "low" }
   },
   "prices": {
+    "mistralai/ministral-14b-2512": [
+      0.2,
+      0.2
+    ],
+    "upstage/solar-mini-4-5": [
+      0.1,
+      0.4
+    ],
+    "moonshotai/kimi-k3.2-flash": [
+      0.3,
+      1.2
+    ],
+    "meta-llama/llama-3.3-70b-instruct": [
+      0.1,
+      0.32
+    ],
+    "meta-llama/llama-4-scout": [
+      0.1,
+      0.3
+    ],
     "moonshotai/kimi-k3.1-pro": [
       2,
       10
+    ],
+    "x-ai/grok-4.3": [
+      1.25,
+      2.5
     ],
     "x-ai/grok-4.7": [
       2,
@@ -67,6 +94,10 @@
       0.75,
       3.75
     ],
+    "google/gemini-3.5-flash-lite": [
+      0.3,
+      2.5
+    ],
     "google/gemini-3.1-flash-lite-preview": [
       0.25,
       1.5
@@ -87,6 +118,10 @@
       0.039,
       0.29
     ],
+    "tencent/hy4.1-flash": [
+      0.07,
+      0.281
+    ],
     "tencent/hy4-flash": [
       0.05,
       0.2
@@ -94,6 +129,18 @@
     "meta/muse-ember": [
       0.1,
       0.5
+    ],
+    "meta/muse-glimmer-30b": [
+      0.175,
+      0.7
+    ],
+    "meta/muse-ember-1.1": [
+      0.07,
+      0.35
+    ],
+    "mistralai/mistral-5-flash": [
+      0.105,
+      0.3
     ]
   },
   "local": {}
