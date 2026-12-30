@@ -532,7 +532,7 @@ function buildLobby(h){
     row.append(cb, lb, roleSel(n, d), sel); cast.append(row);
     if (n === 'z2') { // small box: the Discord server plays Z2 this game
       const w = document.createElement('label'), x = document.createElement('input'); w.className = 'dcl'; x.type = 'checkbox'; x.className = 'me'; x.id = 'dcOn'; x.checked = !!d.discord && !!h.discordReady; x.dataset.ready = h.discordReady ? '1' : ''; x.onchange = count;
-      w.title = h.discordReady ? 'Ticked = your Discord server plays Z2 this game (Z2 keeps its personality and its memories). Milkshake cannot play then.' : 'Not set up: DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID are missing from .env'; w.append(x, ' Discord'); row.append(w);
+      w.title = h.discordReady ? 'Ticked = your Discord server plays Alpaca this game (Alpaca keeps its personality and its memories). Milkshake cannot play then.' : 'Not set up: DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID are missing from .env'; w.append(x, ' Discord'); row.append(w);
     }
   }
   cast.insertBefore(meRow, cast.children[2] || null);
@@ -554,7 +554,7 @@ const playing = () => { if (dcOn()) return false; const b = $('c_milkshake'); re
 function randomCast(n){ const all = seatBoxes(), b = all.slice().sort(() => Math.random() - .5); all.forEach(c => c.checked = false); b.forEach((c, i) => c.checked = i < n); count(); }
 function count(){
   { const m = $('c_milkshake'), x = $('dcOn'), z = $('c_z2'), on = dcOn(); if (x) { x.disabled = !x.dataset.ready || !z.checked; x.parentNode.classList.toggle('off', x.disabled); }
-    if (m) { if (on) m.checked = false; m.disabled = on; m.title = on ? 'Z2 is connected to Discord: no Milkshake seat' : ''; } }
+    if (m) { if (on) m.checked = false; m.disabled = on; m.title = on ? 'Alpaca is connected to Discord: no Milkshake seat' : ''; } }
   const ai = seatBoxes().filter(c => c.checked).length, total = ai + (playing() ? 1 : 0);
   $('count').textContent = `${ai}  (total ${total})`; $('count').classList.toggle('bad', total < 7 || total > 15);
   $('discNote').textContent = `× players alive = ${Math.max(2, Math.round((+$('disc').value || 1.75) * total))} messages on day 1`;
