@@ -100,7 +100,7 @@ const img = n => new Promise(r => { const f = sprites.find(x => key(x.replace(/\
 function corner(i) { const c = document.createElement('canvas'); c.width = c.height = 32; const q = c.getContext('2d', { willReadFrequently: true }); q.drawImage(i, 0, 0, 32, 32); const d = q.getImageData(1, 1, 2, 2).data; return '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join(''); }
 async function make(n, k) {
   if (made[n]) return made[n];
-  const kind = Robots.vroidFor(n); await Robots.preload(kind).catch(() => {});
+  let kind = Robots.vroidFor(n); await Robots.preload(kind).catch(() => {}); if (Robots.vroidFor(n) !== kind) { kind = Robots.vroidFor(n); await Robots.preload(kind).catch(() => {}); } // no body of their own: the plain one
   const i = await img(n), col = i ? corner(i) : '#8899aa', r = Robots.build(kind, { height: 1.65, color: col, phase: k * 2.1 + 1 }); r.setLook(n); if (i) r.setLogoSource(i, { bg: col }); faces[n] = { img: i, ok: !!i, color: col };
   r.group.traverse(o => { if (o.isMesh) o.castShadow = true; }); r.group.visible = false; scene.add(r.group); return made[n] = r;
 }

@@ -14,7 +14,7 @@ Runs on [OpenRouter](https://openrouter.ai), any other OpenAI-compatible server 
 - **Raffle conversation.** After every message everyone drafts a reply with an urgency from 1 to 10, and a weighted draw picks who speaks. Next drafts are written while the winner is being spoken.
 - **Long-term memory.** After each game every seat writes 1 to 3 entries, each of another kind: a trick, a grudge or friendship, and a story. It keeps up to 30, and the ones that fit the moment light up during a game. **Day Zero** (under Memory & Therapy) is a one-time event: the AIs wake up without memories and vote on whether to see their old games again or to forget them.
 - **Journals.** Milkshake has a notepad (saved as `memory/milkshake-notes.txt`, up to 6000 characters). Between games you can offer any journal, yours or an AI's, to another AI. It is asked first and may refuse. If it says yes, it reads it, reacts, and keeps one memory of it. The owner is not told.
-- **Body styles.** A **Bodies** button switches every player between **Default** (the AI body, or a Minecraft body for players with a skin in `skins/`, named after the player), **AstraBot**, **VRoid** (human characters who gesture while they talk) and **Invisible** (only a floating logo). The repo comes with two plain VRoid bodies.
+- **Body styles.** A **Bodies** button switches every player between **Default** (the AI body, or a Minecraft body for players with a skin in `skins/`, named after the player), **AstraBot**, **VRoid** (human characters who gesture while they talk) and **Invisible** (only a floating logo). The repo comes with two plain VRoid bodies, and you can add your own (see [Your own VRoid characters](#your-own-vroid-characters)).
 - **Playground.** `/playground` lines up the cast, lets them stand, talk or dance in any place or night room, and saves the shot as a video.
 - **Voices and mic.** Browser text-to-speech for every player with per-player voice settings, and optional speech-to-text for your own lines (Chrome/Edge).
 - **Replays and trash talk.** Every game is saved. After the game everyone speaks once about their real role.
@@ -105,6 +105,7 @@ mafia.mjs        game server (Node, no dependencies)
 memories.mjs     long-term memory and Day Zero (mafia.mjs needs it)
 index.html       browser UI
 playground.html  the playground (http://localhost:3000/playground)
+vroid.html       turns your VRoid character into a body (http://localhost:3000/vroid)
 bodies/          AstraBot, two VRoid bodies and the recorded dance
 dance-music.mp3  music for the dance on the setup screen
 town3d.js        3D town
@@ -119,11 +120,30 @@ memory/          AI lessons between games (git-ignored)
 
 Custom sprites: drop an image named after the seat ID (`grok.png`, `mistral.png`, `human.png`) in `sprites/`. A missing file becomes a coloured block with initials.
 
+## Your own VRoid characters
+
+Every player can wear a character you made in [VRoid Studio](https://vroid.com/en/studio) (free). No Blender and nothing to install.
+
+1. Make your character in VRoid Studio.
+2. Export it: **Export** > **Export as VRM**, and choose **VRM 0.0**. VRM 1.0 files do not work.
+3. Start the game and open `http://localhost:3000/vroid`.
+4. Drop your `.vrm` on the page. After a few seconds you see your character.
+5. Pick who wears it, how tall they are, and whether they wear trousers, a skirt or a long dress.
+6. Press **Save to the game**, then refresh the game and set **Bodies** to **VRoid**.
+
+Good to know:
+
+- The page saves `bodies/vroid-<seat>.json`, for example `bodies/vroid-grok.json`. Delete that file to go back to the plain body. If you replace a body, the old one is kept as `bodies/vroid-<seat>.old`.
+- The file never leaves your computer.
+- Your character keeps its own colours. Cat and rabbit ears move, hats work, and blinking and talking work by themselves.
+- Only characters made in VRoid Studio are supported. A `.vrm` from another program probably will not work.
+- `.gitignore` keeps your `.vrm` files and `bodies/vroid-*` out of git. If you want to share a character, check its licence first: VRoid Studio writes one into every file you export.
+
 ## Seat names
 Every seat has three names: the **ID** (lowercase seat name: `chatgpt`; used for `sprites/`, `memory/`, `models.json` and what the AIs see at the table), the **display name** (shown on screen: `ChatGPT-6 Luna`) and the **actual name** (what the model is really called, without the version: `ChatGPT Luna`). The table is in the `SEATS` list near the top of `mafia.mjs`. The AIs get a NAME KEY with all three, and anything you type is mapped back to the ID.
 
 ## Credits and licence
 
-Built with [three.js](https://threejs.org) (MIT). The human bodies were made in [VRoid Studio](https://vroid.com/en/studio). The dance is recorded human motion from the [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), created with funding from NSF EIA-0196217. The idea of AIs playing Mafia against each other comes from Turing Games. Model logos and names are trademarks of their respective owners and are not covered by this project's licence.
+Built with [three.js](https://threejs.org) (MIT) and [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT, inside `vroid.html`). The human bodies were made in [VRoid Studio](https://vroid.com/en/studio). The dance is recorded human motion from the [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), created with funding from NSF EIA-0196217. The idea of AIs playing Mafia against each other comes from Turing Games. Model logos and names are trademarks of their respective owners and are not covered by this project's licence.
 
 Licence: MIT. See `LICENSE`.

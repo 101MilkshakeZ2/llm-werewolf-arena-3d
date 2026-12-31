@@ -123,8 +123,8 @@ const NAMES = Object.keys(SEATS);
 const DISPLAY = Object.fromEntries(Object.entries(SEATS).map(([k, v]) => [k, v.display]));
 const autoActual = d => String(d).split(/\s+/).map(t => /[A-Za-z]-\d[\d.]*$/.test(t) ? t.replace(/-\d[\d.]*$/, '') : t).filter(t => t && !/^[A-Za-z]?\d[\d.]*$/.test(t)).join(' ');
 const ACTUAL = Object.fromEntries(Object.entries(SEATS).map(([k, v]) => [k, v.actual || autoActual(v.display)]));
-// The human seat (not a rotation seat): always "Milkshake". Its display name (above its head) is "Milkshake 6.8", like the AIs' names with a version number; its real name is "Milkshake".
-DISPLAY.milkshake = 'Milkshake 6.8'; ACTUAL.milkshake = 'Milkshake';
+// The human seat (not a rotation seat): always "Milkshake". Its display name (above its head) is "milkSH8K4o" (the 4o stays, for GPT-4o); its real name, which the AIs use and the voices say, is "Milkshake".
+DISPLAY.milkshake = 'milkSH8K4o'; ACTUAL.milkshake = 'Milkshake';
 for (const [k, v] of Object.entries(PROVIDER_DISPLAY)) if (typeof v === 'string' && v.trim()) DISPLAY[k] = v.trim(); // models.json "display" for this provider wins
 const NAME_OK = n => /^[A-Za-z][A-Za-z0-9-]{1,19}$/.test(n);
 // The game works with IDs internally; the AIs only ever see and write ACTUAL names (toActual going in, fromDisplay coming out). You may type the display name ("MiMo V2.6") or the real name ("MiMo"). This turns both back into the ID for what the AIs READ and for your vote picks. What is shown on screen stays exactly as typed.
@@ -151,7 +151,7 @@ const fromDisplay = t => {
   const pairs = [...map.entries()].sort((a, b) => b[0].length - a[0].length); // longest first, so "Mistral Nemo" is handled before "Mistral"
   let o = String(t);
   for (const [v, k] of pairs) o = o.replace(new RegExp('(?<![\\w-])' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'gi'), k);
-  return o;
+  return o.replace(/(?<![\w-])Milk(?![\w-])/g, 'milkshake'); // "Milk" with a capital is the player, "milk" is a drink
 };
 
 // ---------- long-term memory store, curation and therapy (self-contained so it also works from the setup screen) ----------
@@ -561,7 +561,7 @@ if (WEB) {
     if (req.method === 'GET' && path === '/bodies/assign') { try { return sendJSON(res, 200, JSON.parse(fs.readFileSync(new URL('./assign.json', bodiesDir), 'utf8'))); } catch { return sendJSON(res, 200, { assign: {} }); } }
     if (req.method === 'GET' && path.startsWith('/bodies/')) { // only files that are really in the folder (no path tricks)
       let f = ''; try { f = decodeURIComponent(path.slice(8)); } catch {} if (!f || !listBodies().includes(f)) return void res.writeHead(404).end('not found');
-      try { const file = fs.readFileSync(new URL('./' + encodeURIComponent(f), bodiesDir)); return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=3600' }).end(file); } catch { return void res.writeHead(404).end('not found'); }
+      try { const file = fs.readFileSync(new URL('./' + encodeURIComponent(f), bodiesDir)); return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': /^vroid-/.test(f) ? 'no-store' : 'max-age=3600' }).end(file); } catch { return void res.writeHead(404).end('not found'); }
     }
     if (req.method === 'GET' && path === '/sprites') return sendJSON(res, 200, listSprites());
     if (req.method === 'GET' && path.startsWith('/sprites/')) { // only files that are really in the folder (no path tricks)
@@ -574,6 +574,21 @@ if (WEB) {
     }
     if (req.method === 'GET' && path === '/models/astro.json') { // the astronaut body used by every AI
       try { const file = fs.readFileSync(new URL('./models/astro.json', import.meta.url)); return void res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=86400' }).end(file); } catch { return void res.writeHead(404).end('not found'); }
+    }
+    if (req.method === 'GET' && path === '/vroid') { // turn a .vrm from VRoid Studio into a body for one player (vroid.html)
+      try { const file = fs.readFileSync(new URL('./vroid.html', import.meta.url)); return void res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(file); } catch { return void res.writeHead(404).end('vroid.html is missing: keep it next to mafia.mjs'); }
+    }
+    if (req.method === 'GET' && path === '/vroid/seats') { const has = listBodies(); return sendJSON(res, 200, { seats: ['milkshake', ...NAMES.filter(n => n !== 'milkshake')].map(id => ({ id, name: ACTUAL[id] || id, has: has.includes(`vroid-${id}.json`) })) }); }
+    if (req.method === 'POST' && path === '/vroid/save') {
+      const seat = new URL(req.url, 'http://x').searchParams.get('seat') || '', from = req.headers.origin; if (from && from.replace(/^https?:\/\//, '') !== req.headers.host) return void res.writeHead(403).end('no'); // only the game's own page
+      const chunks = []; let n = 0;
+      req.on('data', d => { n += d.length; if (n > 12e6) req.destroy(); else chunks.push(d); });
+      req.on('end', () => {
+        if (seat !== 'milkshake' && !NAMES.includes(seat)) return sendJSON(res, 400, { ok: false, error: 'There is no player called that.' });
+        let j; try { j = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {} if (j?.type !== 'vroid' || !Array.isArray(j.bones) || typeof j.pos !== 'string' || !/^data:image\/(webp|png);base64,/.test(j.tex || '')) return sendJSON(res, 400, { ok: false, error: 'That is not a converted VRoid body.' });
+        try { fs.mkdirSync(bodiesDir, { recursive: true }); const f = new URL(`./vroid-${seat}.json`, bodiesDir); if (fs.existsSync(f)) fs.copyFileSync(f, new URL(`./vroid-${seat}.old`, bodiesDir)); fs.writeFileSync(f, JSON.stringify(j)); sendJSON(res, 200, { ok: true }); } catch (e) { sendJSON(res, 500, { ok: false, error: String(e.message || e) }); }
+      });
+      return;
     }
     if (req.method === 'GET' && path === '/playground') { // line up the cast and film them (playground.html)
       try { const file = fs.readFileSync(new URL('./playground.html', import.meta.url)); return void res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(file); } catch { return void res.writeHead(404).end('playground.html is missing: keep it next to mafia.mjs'); }
@@ -1007,7 +1022,7 @@ const RULES = FI ? RULES_FI : RULES_CLASSIC + RULES_NEW;
 // Prompt tweaks (v2): town was rarely trusting power roles. Start with --classic-prompt to switch them all off and compare.
 // Kimi said this in a therapy chat on 30 December 2026. Every seat reads it all game long and again right before it votes.
 const KIMI_RULE = 'Whose goal does this argument serve, and what fact would prove our favorite story wrong?';
-const TIPS_TEXT = TIPS ? `\nHOW TO WEIGH CLAIMS: A Sheriff who names a player and a result ("I checked X: Mafia") is the strongest evidence in the game. Do not dismiss it as bait or as "too convenient" just because of its timing. Judge a claim by whether it is consistent with the facts and with what others claim, then vote on it. A Jester exists only sometimes: mention that risk at most once, never use it as a reason to skip every vote or to ignore a specific accusation. SKIP is a respectable vote when the case is only a feeling, but never use it to dodge a specific accusation or a Sheriff result. When two players claim the same power role, one is lying${FI ? ' (except Doctor: there are two)' : ''}: compare their stories and vote one of them out. ARGUING ABOUT THE RULES: the GAME RULES above decide who is right, so check them before you call a rule invented. Getting a rule wrong is a mistake, not proof of being Mafia: never vote somebody out just for that. JUDGE VOTES, NOT STYLE: how somebody talks (pushy, quiet, repeating a question, a clumsy sentence) proves very little. Look at what they DID: who joined the winning pile again and again without a reason of their own, who voted out players that turned out Not Mafia, who defended a proven Mafia, who never gets questioned about it.${HAS_SK ? ' "NOT MAFIA" IS NOT "INNOCENT": the Serial Killer also shows up as Not Mafia, in a check and in a reveal. While a second killer is still at work, a cleared player can be that killer.' : ''}` : '';
+const TIPS_TEXT = TIPS ? `\nHOW TO WEIGH CLAIMS: A Sheriff who names a player and a result ("I checked X: Mafia") is the strongest evidence in the game. Do not dismiss it as bait or as "too convenient" just because of its timing. Judge a claim by whether it is consistent with the facts and with what others claim, then vote on it. A Jester exists only sometimes: mention that risk at most once, never use it as a reason to skip every vote or to ignore a specific accusation. SKIP is a respectable vote when the case is only a feeling, but never use it to dodge a specific accusation or a Sheriff result. When two players claim the same power role, one is lying${FI ? ' (except Doctor: there are two)' : ''}: compare their stories and vote one of them out. ARGUING ABOUT THE RULES: the GAME RULES above decide who is right, so check them before you call a rule invented. Getting a rule wrong is a mistake, not proof of being Mafia: never vote somebody out just for that. JUDGE VOTES, NOT STYLE: how somebody talks (pushy, quiet, repeating a question, a clumsy sentence) proves very little.${FI ? '' : ' WHAT REALLY FINDS MAFIA (counted over all earlier games at this table): Mafia almost never vote for a teammate. So once a player turns out to be Mafia, whoever voted for them is nearly always innocent (97 of 100), and about half of those who did NOT vote for them were Mafia too: look there first.'} WHAT PROVES NOTHING (innocent players do it just as often, so never execute somebody for it): having voted for a player who turned out Not Mafia; having voted for a player who was killed that same night; being the only one to vote differently; getting a detail wrong, such as a vote that never happened. A mistake gets corrected, not executed.${HAS_SK ? ' "NOT MAFIA" IS NOT "INNOCENT": the Serial Killer also shows up as Not Mafia, in a check and in a reveal. While a second killer is still at work, a cleared player can be that killer.' : ''}` : '';
 const ROLE_TEXT = {
   Mafia: 'You are MAFIA. Blend in, deflect suspicion and mislead the town during the day. Never admit you are Mafia. Your team is secret: in public (day talk and vote reasons) never mention your team, your partner, your teammates or the Mafia chat, never say "we" for the Mafia, and give a believable town reason for every vote, never your real one.',
   Doctor: 'You are the DOCTOR. Each night you protect one living player (yourself allowed), never the same player two nights running.' + (TIPS ? ' Keep it secret who you protect: the Mafia read the chat and will kill you. Only reveal yourself if you are about to be voted out, and then say whom you saved.' : ''),
@@ -1035,7 +1050,7 @@ if (FI) ROLE_TEXT.Sheriff = ROLE_TEXT.Sheriff.replace('is Mafia or Not Mafia', '
 function sys(p) {
   const alivePlayers = alive().map(q => q.name).join(', ');
   const dead = players.filter(q => !q.alive).map(q => q.name);
-  const facts = g.facts.length ? `\nWHAT HAS HAPPENED SO FAR (true facts, do not invent others):\n${g.facts.slice(-8).join('\n')}` : '';
+  const facts = g.facts.length ? `\nWHAT HAS HAPPENED SO FAR (true facts, do not invent others):\n${g.facts.filter(f => !/^Day \d+ votes: /.test(f)).slice(-8).join('\n')}` : '';
   const logic = g.facts.some(f => /nobody died/.test(f)) ? `\nLOGIC CHECKS: (1) If nobody died at night and a player says the Doctor protected them or someone, that fits the facts and is NOT a lie. (2) A claimed Sheriff/Doctor who has been proven consistent should be believed over a pile-on with no evidence. (3) Voting out confirmed-useful Town roles helps only the Mafia.` : '';
   const nameKey = !BYE || g.over ? '' : p.name === 'chatgpt'
     ? ` THIS IS YOUR LAST GAME: after this game you leave the table for good, and everybody knows it. You may mention it once or twice if it fits (a joke, a goodbye, a cheeky excuse), never in every message. It changes nothing about the rules. Play to win.`
@@ -1077,7 +1092,53 @@ function claimSheet() {
   if (L.length && players.some(q => q.role === 'Jester') && Object.values(g.sheet).some(c => Object.entries(c.checks).some(([x, r]) => r === 'Not Mafia' && byName(x)?.alive))) L.push('- "Not Mafia" clears someone of being Mafia, so voting them out cannot hit Mafia if the check is true');
   return L.length ? `\n\nCLAIMS SO FAR (kept by the game; what players SAY, true or not):\n${L.join('\n')}` : '';
 }
-const ctx = (p, night) => `PUBLIC LOG:\n${publicLog(30)}${claimSheet()}${night && inMafia(p) ? `\n\n${p.team.toUpperCase()} PRIVATE CHAT TONIGHT:\n${g.gangLog[p.team].slice(-12).join('\n')}` : ''}${privateInfo(p)}`;
+// ---------- the record: what the game itself knows for certain and everybody at the table could have written down (never a role that was not revealed) ----------
+// The AIs were never told how many Mafia there are, and they made up votes that never happened: one innocent player was executed over such a mistake.
+const publicMafia = () => Math.max(1, mafiaCount - players.filter(q => !q.alive && /^Mafia/.test(q.revealed || '')).length);
+// what a wrong vote and a SKIP lead to if one player is killed tonight as well: 'lose' = the Mafia win before the next vote
+const stakes = () => { const a = alive().length, m = publicMafia(); return { a, m, wrong: m >= a - 2 - m, skip: m >= a - 1 - m }; };
+function record() {
+  const L = [];
+  if (!FI) {
+    const { a, m, wrong, skip } = stakes(), first = players.filter(q => !q.alive).length === 0;
+    L.push(`- ${a} players are alive and ${m} of them ${m > 1 ? 'are' : 'is'} Mafia${first ? '' : ` (the game started with ${mafiaCount})`}.${HAS_SK ? ' A Serial Killer may be alive as well.' : wrong ? ` DANGER: if an innocent player is executed today and somebody dies tonight, the Mafia WIN.${skip ? ' A SKIP loses the same way, so today the town must find a Mafia.' : ' A SKIP does not lose the game yet, a wrong execution does.'}` : ''}`);
+  }
+  const days = [...new Set(g.ballots.map(b => b.day))];
+  if (days.length) {
+    L.push('- Every vote so far, complete (a vote that is not here never happened):');
+    for (const q of players) { const v = g.ballots.filter(b => b.who === q.name); if (v.length) L.push(`  ${q.name}${q.alive ? '' : ` (dead, ${/^Not/.test(q.revealed || 'Not') ? 'Not Mafia' : (q.revealed || '').split(',')[0]})`}: ${v.map(b => `Day ${b.day} ${b.to}`).join(', ')}`); }
+    for (const q of players.filter(x => !x.alive && /^(Mafia|Fire|Ice)/.test(x.revealed || ''))) {
+      const on = alive().filter(x => g.ballots.some(b => b.who === x.name && b.to === q.name)).map(x => x.name), by = alive().filter(x => g.ballots.some(b => b.who === q.name && b.to === x.name)).map(x => x.name), k = q.revealed.split(',')[0];
+      if (on.length) L.push(`- ${q.name} was ${k}. Voted for ${q.name}, so almost surely not ${k}: ${on.join(', ')}.`);
+      if (by.length) L.push(`- ${q.name} was ${k} and voted for ${by.join(', ')}, who ${by.length > 1 ? 'are' : 'is'} therefore probably not ${k}.`);
+    }
+  }
+  if (g.dayTalk && !has('Blackmailer') && g.dayTalk.length >= alive().length / 2) { const quiet = alive().filter(q => !(g.talks || {})[q.name]).map(q => q.name); if (quiet.length) L.push(`- Has not said a single word in any discussion so far: ${quiet.join(', ')}. That proves nothing, but ask them something by name.`); }
+  return L.length ? `\n\nTHE RECORD (kept by the game, always true; check it before you say who voted for whom):\n${L.join('\n')}` : '';
+}
+// ---------- fact check: a message that says somebody cast a vote which never happened is corrected for the whole table ----------
+// A cheap model only LISTS what the message claims; whether it is true is looked up in the real votes, never guessed.
+async function factCheck(p, text) {
+  text = fromDisplay(String(text || '')); if (args['no-factcheck'] || !g.ballots.length || !/\b(?:vot|flip|switch|swap|wagon|pil(?:ed|ing)|back(?:ed|ing)|skip|join|led\b|push)/i.test(text) || !players.some(q => q !== p && word1(q.name).test(text))) return '';
+  const known = players.map(q => q.name), out = await llm(PROVIDER ? FALLBACK || fastestModel() : p.model, 'You read one message from a party game and list the votes it says were cast. You never judge, you only list.', `Players: ${known.join(', ')}.\nMessage by ${p.name}: ${JSON.stringify(text)}\n\nList every vote that this message states as a fact that ALREADY happened: who voted, and for whom ("SKIP" if it says they skipped). "A flipped to B's C vote" or "A backed the C vote" means A voted for C. "I" is ${p.name}. Leave out plans, questions about the future, wishes, suspicions, and every vote the message says did NOT happen. Night kills are not votes. If there is none, return an empty list.\nReply ONLY JSON: {"votes":[{"who":"<player>","for":"<player or SKIP>"}]}`, { json: true, maxTokens: 220, temp: 0, label: 'fact check', noFailover: true, mock: () => MOCK_FACT(p, text) }).catch(() => '');
+  const j = parseJSON(fromDisplay(String(out || ''))), find = x => known.find(n => n.toLowerCase() === String(x ?? '').trim().toLowerCase());
+  for (const c of Array.isArray(j?.votes) ? j.votes.slice(0, 6) : []) {
+    const who = find(c?.who), to = /^skip/i.test(String(c?.for ?? '')) ? 'SKIP' : find(c?.for); if (!who || !to || who === to) continue;
+    const mine = g.ballots.filter(b => b.who === who); if (mine.some(b => b.to === to)) continue;
+    const named = n => n === p.name || word1(n).test(text); if (!named(who) || (to === 'SKIP' ? !/skip/i.test(text) : !named(to))) continue; // both names must really be in the message
+    if (text.split(/(?<=[.!?;])\s+/).some(x => (to === 'SKIP' ? /skip/i : word1(to)).test(x) && /\b(?:never|not|no|none|without|if|false|fake|fabricat\w*|invent\w*|disprov\w*|imaginary|would|could|should|will)\b|n't\b|n’t\b|^(?:[\w .-]{1,24}, ?)?(?:did|do|does|has|have|is|was|were|are)\b.*\?\s*$/i.test(x))) continue; // denied, doubted or only asked
+    const key = `${who}>${to}`; if ((g.checked ||= new Set()).has(key)) continue; g.checked.add(key);
+    return `Fact check: ${who} never voted ${to === 'SKIP' ? 'SKIP' : 'for ' + to}. ${mine.length ? `The real record of ${who}: ${mine.map(b => `Day ${b.day} ${b.to}`).join(', ')}.` : `${who} has not voted at all.`}`;
+  }
+  return '';
+}
+const MOCK_FACT = (p, text) => JSON.stringify({ votes: [...text.matchAll(/([\w-]+) (?:has )?voted (?:for )?([\w-]+)/gi)].map(m => ({ who: /^I$/i.test(m[1]) ? p.name : m[1], for: m[2] })) });
+// the line is spoken as always; the check runs meanwhile, so nobody waits for it
+async function paceChecked(p, text, spoken = text, look) {
+  const f = factCheck(p, text); await pace(spoken, look); const l = await Promise.race([f, sleep(6000).then(() => '')]);
+  if (l) { pub(C.yel(l)); g.log[g.log.length - 1] = `${l} (An honest mistake is common and no proof that ${p.name} is Mafia.)`; await pace(l); }
+}
+const ctx = (p, night) => `PUBLIC LOG:\n${publicLog(30)}${claimSheet()}${record()}${night && inMafia(p) ? `\n\n${p.team.toUpperCase()} PRIVATE CHAT TONIGHT:\n${g.gangLog[p.team].slice(-12).join('\n')}` : ''}${privateInfo(p)}`;
 
 // ---------- human input ----------
 async function ask(q, meta = {}) {
@@ -1321,8 +1382,8 @@ const pick = p => shuffle(alive().filter(q => q !== p))[0];
 const inChar = p => SEATS[p.name]?.persona ? ' Write it in your personality\'s voice (see YOUR PERSONALITY), not as a neutral player.' : ''; // a seat with a persona (Z2) keeps it in every line, not only the first
 
 let humanExtra = ''; // reason typed together with a vote
-async function choose(p, options, task, { allowSkip = false, night = false } = {}) {
-  humanExtra = '';
+async function choose(p, options, task, { allowSkip = false, night = false, tip = '' } = {}) { // tip = advice only the AI reads; with a tip it also thinks BEFORE it picks (it used to pick a name first and make up the reason afterwards)
+  humanExtra = ''; p.picked = null;
   const names = options.map(o => o.name);
   if (!names.length) return null;
   if (p.human) {
@@ -1342,17 +1403,18 @@ async function choose(p, options, task, { allowSkip = false, night = false } = {
     const w = await crowdTarget(p, options, `Night ${g.night}: ${String(task).split(/\n/)[0].slice(0, 170)}`, { allowSkip, night: true });
     if (w) return w;
   }
-  const cprompt = `${ctx(p, night)}\n\n${task}\nOptions: ${(night ? shuffle([...names]) : names).join(', ')}${allowSkip ? ', SKIP' : ''}.\nReply ONLY with JSON: {"choice":"<one option exactly>"}`; // night picks: a fresh random order each time, so a model that leans on the first or last name does not always hit the same seat
+  const cprompt = `${ctx(p, night)}\n\n${task}${tip ? '\n' + tip : ''}\nOptions: ${(night ? shuffle([...names]) : names).join(', ')}${allowSkip ? ', SKIP' : ''}.\nReply ONLY with JSON: {${tip ? '"think":"<max 40 words, private: compare your two best options with what is known, then decide>",' : ''}"choice":"<one option exactly>"}`; // night picks: a fresh random order each time, so a model that leans on the first or last name does not always hit the same seat
   const out = await llm(p.model, sys(p), cprompt, {
-    json: true, maxTokens: 40, temp: 0.6, label: p.name, mock: () => JSON.stringify({ choice: allowSkip && rnd(4) === 0 ? 'SKIP' : names[rnd(names.length)] }),
+    json: true, maxTokens: tip ? 220 : 40, temp: 0.6, label: p.name, mock: () => JSON.stringify({ ...(tip ? { think: 'Mock thought.' } : {}), choice: allowSkip && rnd(4) === 0 ? 'SKIP' : names[rnd(names.length)] }),
   });
   const find = s => {
     s = String(s ?? '').toLowerCase();
     const n = names.find(x => s.trim() === x.toLowerCase()) || [...names].sort((a, b) => b.length - a.length).find(x => s.includes(x.toLowerCase()));
     return n || (allowSkip && /skip/.test(s) ? 'SKIP' : undefined);
   };
-  let r = find(fromDisplay(parseJSON(out)?.choice ?? out));
-  if (!r && PROVIDER && !MOCK && otherModel(p.model)) { const o2 = await llm(otherModel(p.model), sys(p), cprompt, { json: true, maxTokens: 40, temp: 0.6, label: p.name, noFailover: true }); r = find(fromDisplay(parseJSON(o2)?.choice ?? o2)); } // no usable pick: the fallback model chooses for this seat before anything random
+  const chosen = o => { const j = parseJSON(o), m = String(o ?? '').match(/"choice"\s*:\s*"([^"]*)/); if (tip && typeof j?.think === 'string') p.picked = fromDisplay(j.think).replace(/\s+/g, ' ').slice(0, 400); return fromDisplay(j?.choice ?? (m ? m[1] : tip && /"think"/.test(String(o)) ? '' : o)); }; // a name inside the thoughts is not a choice
+  let r = find(chosen(out));
+  if (!r && PROVIDER && !MOCK && otherModel(p.model)) { const o2 = await llm(otherModel(p.model), sys(p), cprompt, { json: true, maxTokens: tip ? 220 : 40, temp: 0.6, label: p.name, noFailover: true }); r = find(chosen(o2)); } // no usable pick: the fallback model chooses for this seat before anything random
   if (!r) { const j = await repair(out, `Return {"choice":"<exactly one of: ${names.join(', ')}${allowSkip ? ', SKIP' : ''}>"} for whichever the text means. If it is unclear, return {"choice":null}.`); r = find(j?.choice); }
   return r || names[rnd(names.length)]; // last resort: random legal pick
 }
@@ -1362,24 +1424,34 @@ async function rateUrgency(c, i, list, vote = false) {
   if (c.human) return humanUrgency;
   if (crowdReady(c) && !vote) { const u = await crowdUrgency(c); if (u) return u; } // the Discord server rates its own urgency
   // compact prompt: no rules, only the last few lines — this call runs a lot, so keep it cheap
-  const out = await llm(PROVIDER ? fastestModel() : c.model, `You are ${c.name} in a Mafia game. Role: ${c.role}.`, `Recent chat:\n${g.log.slice(-6).join('\n')}\n\nRate 1-10 how much you want to speak next (10 = you were just named/accused or have key info; 1 = nothing to add). Reply ONLY JSON: {"urgency":<1-10>}`, {
+  const out = await llm(PROVIDER ? fastestModel() : c.model, `You are ${c.name} in a Mafia game. Role: ${c.role}.`, `Recent chat:\n${g.log.slice(-6).join('\n')}\n\n${vote ? 'The vote starts now, and everybody votes once, out loud, one after another. Rate 1-10 how ready you are to vote (10 = you know who you want and your reason could change what the others do; 1 = you would rather hear the others first)' : 'Rate 1-10 how much you want to speak next (10 = you were just named/accused or have key info; 1 = nothing to add)'}. Reply ONLY JSON: {"urgency":<1-10>}`, {
     json: true, maxTokens: 12, temp: 0.5, mock: () => JSON.stringify({ urgency: 1 + rnd(10) }),
   });
   const n = Number(parseJSON(out)?.urgency ?? out.match(/\d+/)?.[0]);
   return Math.min(10, Math.max(1, n || 3));
 }
-// Voting order: everyone rates once, then a weighted draw without replacement (far fewer calls than spinning the wheel before every vote)
-async function voteOrder(list) {
-  if (URGENCY === 'light' || list.length < 2) return shuffle(list);
-  let w = [];
-  if (PROVIDER) w = await Promise.all(list.map(c => rateUrgency(c, 0, null, true))); else for (const c of list) w.push(await rateUrgency(c, 0, null, true)); // the voting order never opens an !urgency window in Discord
-  const left = list.map((c, i) => ({ c, w: Math.max(0.5, w[i]) })), order = [];
-  while (left.length) {
-    let r = Math.random() * left.reduce((a, x) => a + x.w, 0), i = 0;
-    while (i < left.length - 1 && (r -= left[i].w) > 0) i++;
-    order.push(left.splice(i, 1)[0].c);
-  }
-  return order;
+// Voting order: everyone rates once how READY they are to vote (not how much they want to talk), then every next voter is drawn while the votes come in.
+// As soon as anybody has voted for you, your urgency counts double, so you are more likely to answer while the others still have a vote to change. Nobody is ever shown the draw.
+// The rating is each AI's own model reading the whole game: it writes down its own suspect BEFORE it hears a single vote, and it is reminded of that when its turn comes. Otherwise everybody just joins the first pile.
+async function firstPick(c) {
+  c.first = null; if (c.human || crowdReady(c)) return rateUrgency(c, 0, null, true);
+  const names = alive().filter(q => q !== c).map(q => q.name);
+  const out = await llm(c.model, sys(c), `${ctx(c)}\n\nThe discussion is over and nobody has voted yet. Privately, for yourself only: whom would you vote for if you could not see anybody else's vote?${voteHint(c)} Options: ${names.join(', ')}, SKIP.\nReply ONLY JSON: {"why":"<max 25 words: your own best evidence>","pick":"<one option>","sure":<1-10>}\nsure: 10 = you know it, 1 = a guess; it also decides how early you get to vote.`, { json: true, maxTokens: 130, temp: 0.6, label: c.name, mock: () => JSON.stringify({ why: 'Mock evidence.', pick: names[rnd(names.length)], sure: 1 + rnd(10) }) });
+  const j = parseJSON(fromDisplay(String(out || ''))) || {}, x = String(j.pick ?? ''), pick = /skip/i.test(x) ? 'SKIP' : names.find(n => n.toLowerCase() === x.trim().toLowerCase()), n = Math.min(10, Math.max(1, Math.round(Number(j.sure)) || 3));
+  if (pick) c.first = { pick, why: String(j.why ?? '').replace(/\s+/g, ' ').slice(0, 220), n };
+  return n;
+}
+async function voteQueue(list) {
+  let w = list.map(() => 5); for (const c of list) c.first = null;
+  if (URGENCY !== 'light' && list.length > 1) { if (PROVIDER) w = await Promise.all(list.map(firstPick)); else for (const [i, c] of list.entries()) w[i] = await rateUrgency(c, 0, null, true); } // the voting order never opens an !urgency window in Discord
+  const left = list.map((c, i) => ({ c, w: Math.max(0.5, w[i]) }));
+  return tally => { // tally = the votes so far; returns the next voter, or null when everybody has voted
+    if (!left.length) return null;
+    const t = left.map(x => x.w * (tally[x.c.name] ? 2 : 1));
+    let r = Math.random() * t.reduce((a, b) => a + b, 0), i = 0;
+    while (i < left.length - 1 && (r -= t[i]) > 0) i++;
+    return left.splice(i, 1)[0].c;
+  };
 }
 // who speaks next: pool of candidates rate urgency 1-10, weighted draw ("urgency wheel")
 async function wheel(cands, lastText = '', lastSpeaker = null) {
@@ -1422,7 +1494,7 @@ const owed = p => { const L = g.dayTalk || [], i = L.map(x => x.who).lastIndexOf
 const word1 = n => new RegExp(`(?<![\\w-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i');
 const boost = p => 1 + Math.min(2, owed(p)); // x1, x2 when one player named you, x3 when two or more did
 function say(p, text) {
-  if (g.dayTalk) g.dayTalk.push({ who: p.name, text: fromDisplay(text) });
+  if (g.dayTalk) { g.dayTalk.push({ who: p.name, text: fromDisplay(text) }); (g.talks ||= {})[p.name] = (g.talks[p.name] || 0) + 1; }
   if (p.human) text = oneLine(text);
   const plain = `${p.name}: ${text}`;
   if (p.human) setHand(false);
@@ -1454,12 +1526,19 @@ async function whyLine(p, kind, who, what) {
     return t ? (/[.!?]$/.test(t) ? t : t + '.') : '';
   }
   if (crowdReady(p)) { const wt = await crowdWhy(p, `Night ${g.night}. You are the ${p.role}. ${what}\nYour choice: ${who}. These are candidate reasons for that choice.`, `Night ${g.night}: why this choice (${who})?`, true); if (wt) return /[.!?]$/.test(wt) ? wt : wt + '.'; }
-  const prompt = `${ctx(p)}\n\nNight ${g.night}. You are the ${p.role}. ${what}\nYour choice: ${who}.\nNow explain WHY in 2 or 3 sentences. Point to specific things that happened or were said (who defended whom, who claimed what, how people voted, who is cleared or dead). Do not just repeat the name. Plain text only: no JSON, no name prefix, no "I choose".${inChar(p)} Example of the right style: "${WHY_EXAMPLE[kind]}"`;
+  const prompt = `${ctx(p)}\n\nNight ${g.night}. You are the ${p.role}. ${what}\nYour choice: ${who}.${p.picked && !/Hold/.test(kind) ? ` What you thought when you chose: ${p.picked}` : ''}\nNow explain WHY in 2 or 3 sentences. Point to specific things that happened or were said (who defended whom, who claimed what, how people voted, who is cleared or dead). Do not just repeat the name. Plain text only: no JSON, no name prefix, no "I choose".${inChar(p)} Example of the right style: "${WHY_EXAMPLE[kind]}"`;
   const out = await llm(p.model, sys(p), prompt, { maxTokens: 120, temp: 0.6, label: p.name, mock: () => 'Mock reason: they looked suspicious.' });
   let t = String(out || '').replace(/^["'\s]+|["'\s]+$/g, '').replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 700).replace(/^(.{40,}[.!?])\s[^.!?]*$/, '$1');
   if (!t || t === '...' || offChar(t)) return '';
   return /[.!?]$/.test(t) ? t : t + '.';
 }
+
+// What the Doctor and the Sheriff should ask themselves before they pick
+function doctorTip(doc, opts) {
+  const c = opts.filter(q => q !== doc && g.claims[q.name] === 'Sheriff').map(q => q.name);
+  return `Think like the ${FI ? 'killers' : 'Mafia'}: whom do THEY want dead tonight? First of all a player who claimed Sheriff and has not been proven a liar, then a player cleared by such a Sheriff, then whoever is closest to finding them. A calm player who agrees with everybody is hardly ever their target, and if that player is ${FI ? 'a killer' : 'Mafia'} your protection is wasted: "sounds logical" is no reason.${c.length ? ` Alive and claiming Sheriff right now: ${c.join(', ')}.` : ''}${c.length === 1 ? ` Unless you have real proof that ${c[0]} lies, that is the player they will come for.` : ''}`;
+}
+const sheriffTip = () => 'Pick the player whose result helps the town most tomorrow, above all if you die tonight. Do not check somebody everybody already trusts. Good checks: a player who did not vote for a proven Mafia, a player who hardly speaks and votes with the crowd, or the player the town is about to execute.';
 
 // ---------- phases ----------
 // Vengeful: when it dies in ANY way (vote, shot, Mafia or SK kill) it takes one living player down with it, and chooses who. Returns the victim (or null).
@@ -1661,7 +1740,7 @@ async function night() {
   // Doctor
   const saves = [];
   for (const doc of act.filter(p => p.role === 'Doctor')) {
-    const saved = byName(await choose(doc, al.filter(p => p.name !== doc.lastProtect), 'Choose who to protect tonight (not the same player as last night).', { night: true }));
+    const saved = byName(await choose(doc, al.filter(p => p.name !== doc.lastProtect), 'Choose who to protect tonight (not the same player as last night).', { night: true, tip: doctorTip(doc, al.filter(p => p.name !== doc.lastProtect)) }));
     doc.lastProtect = saved.name; saves.push(saved);
     doc.notes.push(`Night ${g.night}: you protected ${saved.name}.`);
     const r = await whyLine(doc, 'Doctor', saved.name, `You protect one player from tonight's ${FI ? 'kills' : 'Mafia kill'}.`), l = `I decided to protect ${saved.name}. ${r}`; heardable('Doctor', doc, l);
@@ -1674,7 +1753,7 @@ async function night() {
   if (sh) {
     sh.known ||= {};
     const unchecked = al.filter(p => p !== sh && !sh.known[p.name]);
-    const t = byName(await choose(sh, unchecked.length ? unchecked : al.filter(p => p !== sh), 'Choose who to investigate tonight.', { night: true }));
+    const t = byName(await choose(sh, unchecked.length ? unchecked : al.filter(p => p !== sh), 'Choose who to investigate tonight.', { night: true, tip: sheriffTip() }));
     const res = tagOf(t), bad = isMafia(t);
     sh.known[t.name] = res;
     sh.notes.push(`Night ${g.night}: you investigated ${t.name} → ${res}.`);
@@ -1824,7 +1903,7 @@ function thought(p, text, deep, secret) { // secret = the real reason behind the
   return '';
 }
 // courage: the AIs used to be told that doubt is no reason to skip, so they hardly ever did (6 of 361 votes) and executed quiet villagers on a feeling. With 3 or fewer alive a skip hands the killers the game
-const skipHint = () => alive().length <= 3 ? 'This may be the last vote of the game: a SKIP now usually hands the killers the win, so pick someone.' : 'SKIP is a real choice and it takes courage: if the case is only a feeling, a quiet player or a crowd you do not believe in, SKIP and say so, because executing an innocent player helps the killers. Do NOT skip when a Sheriff named somebody as Mafia, when two players claim the same role, or when somebody was caught in a lie.';
+const skipHint = () => alive().length <= 3 || (!FI && !HAS_SK && stakes().skip) ? 'This may be the last vote of the game: a SKIP now usually hands the killers the win, so pick the player you honestly suspect most.' : 'SKIP is a real choice and it takes courage: if the case is only a feeling, a quiet player or a crowd you do not believe in, SKIP and say so, because executing an innocent player helps the killers. Do NOT skip when a Sheriff named somebody as Mafia, when two players claim the same role, or when somebody lied about their own role or check (a wrong detail about an old vote is a mistake, not a lie).';
 function voteHint(v) {
   if (v.role === 'Sheriff') {
     const m = Object.keys(v.known || {}).find(n => GANGS.includes(v.known[n]) && byName(n)?.alive);
@@ -1919,16 +1998,16 @@ async function day() {
     const hu = human && human.alive && g.gag !== human.name ? human : null;
     if (URGENCY !== 'full' && hu && queued.length && last !== hu) { // you typed while the AIs were thinking: say it now
       const text = queued.shift().slice(0, HUMAN_MAX); qsync();
-      say(hu, text); await pace(text); console.log(C.dim('  (sent as your message)')); spoke.add(hu); last = hu; lastText = text; sent++;
+      say(hu, text); await paceChecked(hu, text); console.log(C.dim('  (sent as your message)')); spoke.add(hu); last = hu; lastText = text; sent++;
       continue;
     }
     if (budget === 0 && total > 2 && !(hu && handUp)) { // the last word before the vote: whoever was talked about by two or more players and could not answer yet
       const c = talkers().filter(q => !q.human && q !== last).map(q => [owed(q), q]).filter(x => x[0] >= 2).sort((a, b) => b[0] - a[0])[0];
-      if (c) { const p = c[1], t = await speak(p, `Day ${g.night} discussion: this is the LAST message before the vote and it is yours, because several players talked about you and you have not answered yet. Answer what they said about you.${nudge(p)}`); if (t) { say(p, t); await pace(t); spoke.add(p); last = p; lastText = t; sent++; continue; } }
+      if (c) { const p = c[1], t = await speak(p, `Day ${g.night} discussion: this is the LAST message before the vote and it is yours, because several players talked about you and you have not answered yet. Answer what they said about you.${nudge(p)}`); if (t) { say(p, t); await paceChecked(p, t); spoke.add(p); last = p; lastText = t; sent++; continue; } }
     }
     if (URGENCY === 'full') { // raffle mode (see raffleTurn); you still get asked directly when you are named, and you are guaranteed one turn per day
       const named = hu && !(WEB && humanUrgency === 0) && last !== hu && !queued.length && (lastText.toLowerCase().includes(hu.name.toLowerCase()) || (!WEB && !spoke.has(hu) && sent >= Math.ceil(total / 3)));
-      if (!named) { const w = await raffleTurn(budget + 1, last, hu, WEB && humanUrgency === 0, pre); pre = null; if (w) { say(w.p, w.text); if (budget > 0 && !args['no-overlap']) pre = { last: w.p, logLen: g.log.length, promise: draftRound(budget, w.p) }; await pace(w.text); spoke.add(w.p); last = w.p; lastText = w.text; sent++; continue; } }
+      if (!named) { const w = await raffleTurn(budget + 1, last, hu, WEB && humanUrgency === 0, pre); pre = null; if (w) { say(w.p, w.text); if (budget > 0 && !args['no-overlap']) pre = { last: w.p, logLen: g.log.length, promise: draftRound(budget, w.p) }; await paceChecked(w.p, w.text); spoke.add(w.p); last = w.p; lastText = w.text; sent++; continue; } }
     }
     let p;
     // The human always gets to answer when named, and is guaranteed at least one turn per day (by the first third of the discussion)
@@ -1937,7 +2016,7 @@ async function day() {
     else p = await wheel((muted || (WEB && !handUp)) && talkers().length > 1 ? talkers().filter(q => !q.human) : talkers(), lastText, last);
     const t = await speak(p, `Day ${g.night} discussion (${budget + 1} messages left in total). React to what was said, share suspicions or defend yourself.${nudge(p)}`);
     spoke.add(p);
-    if (t) { say(p, t); await pace(t); last = p; lastText = t; sent++; }
+    if (t) { say(p, t); await paceChecked(p, t); last = p; lastText = t; sent++; }
     else if (p.human) lastText = ''; // you passed: don't get asked again for the same message
   }
   g.dayTalk = null;
@@ -1946,7 +2025,8 @@ async function day() {
   queued.length = 0; qsync();
   setHand(false); pub(C.yel('\n--- VOTE ---')); WORDCAP = 45; // vote reasons may run to 2 sentences
   const tally = {}, voteLines = [];
-  for (const v of await voteOrder(al())) {
+  const nextVoter = await voteQueue(al());
+  for (let v; (v = nextVoter(tally));) {
     let shownSec = false;
     const opts = al().filter(p => p !== v);
     let c, why = ''; const gagged = g.gag === v.name, power = v.mayor ? 2 : 1;
@@ -1959,8 +2039,8 @@ async function day() {
     else { // vote + reason in ONE call (half the cost, and the reason always matches the vote)
       const hides = !crowdReady(v); // everybody gets a private moment, except the Discord seat: its vote is not the model's own
       const hot = v.lt ? recall(v.lt, { ...nowFor(v), vote: true }).hot : []; // the memories that light up right now
-      const vprompt = `${ctx(v)}\n\nVoting time.${voteHint(v)} Options: ${opts.map(o => o.name).join(', ')}, SKIP.\nVotes so far: ${Object.entries(tally).sort((a, b) => b[1] - a[1]).map(([n, k]) => `${n} ${k}`).join(', ') || 'none'}.
-Before you pile onto anybody, ask yourself: "${KIMI_RULE}"
+      const vprompt = `${ctx(v)}\n\nVoting time.${voteHint(v)} Options: ${opts.map(o => o.name).join(', ')}, SKIP.\nVotes so far: ${Object.entries(tally).sort((a, b) => b[1] - a[1]).map(([n, k]) => `${n} ${k}`).join(', ') || 'none'}.${tally[v.name] ? ` ${tally[v.name] > 1 ? tally[v.name] + ' votes are' : 'One vote is'} already against YOU, and players who have not voted yet are listening: use your "reason" to answer the case against you and to say who you vote for.` : ''}
+${v.first ? `Before anybody voted, you privately wrote: ${v.first.pick}, ${v.first.n}/10 sure, because "${v.first.why}" You may change your mind, but only for a reason you can check in THE RECORD, never because others vote that way.\n` : ''}Before you pile onto anybody, ask yourself: "${KIMI_RULE}"
 Decide FIRST, speak second. "think" is PRIVATE (no other player ever reads it): what is really known or claimed about your two best options, then the strongest argument that your pick is WRONG (does the evidence you quote actually point the other way?), then who to vote for to help YOUR side. If that argument is stronger, change your pick. ${skipHint()}
 ${hot.length ? `Your memories that fit this moment: ${hot.map(i => `${i.id} = ${i.about ? i.about + ': ' : ''}${i.text}`).join(' | ')}. These numbers are only for the "memory" field: never say them out loud.\n` : ''}Reply ONLY JSON, in this order: {"think":"<max 50 words>",${hot.length ? `"memory":"<one of ${hot.map(i => i.id).join(', ')} ONLY if that memory really changed or decided this vote, otherwise an empty string>",` : ''}"vote":"<one option>",${hides ? '"secret":"<max 35 words, first person: your REAL reason and what you are really up to with this vote, as the ' + v.role + ' you are. Only the audience hears it, no player ever does, so be completely honest and a bit dramatic>",' : ''}"reason":"<what you say out loud: your OWN reason in 2 short sentences, naming who you vote for, or why you skip>"}${inChar(v)}`;
       let deep = '';
@@ -1995,10 +2075,11 @@ ${hot.length ? `Your memories that fit this moment: ${hot.map(i => `${i.id} = ${
     // Cloud models read everyone's reasons (so yours does not stand out). Small local models don't see AI reasons: they just copy them.
     const shortLine = `${v.name} votes ${c}`, fullLine = `${shortLine}${why ? ` — ${why}` : ''}`;
     console.log(fullLine); g.log.push(v.human || PROVIDER ? fullLine : shortLine); g.transcript.push({ t: 'public', line: fullLine });
-    await pace(fullLine, shownSec); // the vote (and its reason) is read out loud (or read on screen) before the next voter's private thought
+    g.ballots.push({ day: g.night, who: v.name, to: c }); // before the check below: this vote counts already
+    if (why) await paceChecked(v, why, fullLine, shownSec); else await pace(fullLine, shownSec); // the vote (and its reason) is read out loud (or read on screen) before the next voter's private thought
     if (c !== 'SKIP') g.votesReceived[c] = (g.votesReceived[c] || 0) + power;
     tally[c] = (tally[c] || 0) + power;
-    voteLines.push(`${v.name}→${c}${power > 1 ? ' (counts twice)' : ''}`); g.ballots.push({ day: g.night, who: v.name, to: c });
+    voteLines.push(`${v.name}→${c}${power > 1 ? ' (counts twice)' : ''}`);
   }
   g.facts.push(`Day ${g.night} votes: ${voteLines.join(', ')}.`);
   const top = Math.max(...Object.values(tally));

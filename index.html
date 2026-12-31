@@ -816,6 +816,7 @@ function townFeed(t){
   if ((m = t.match(/^\[Snitch ([\w-]+)\] (.+)$/))) { go('snitch'); T.actor = T.speaker = m[1]; T.target = null; T.text = m[2]; return; }
   if (/^\[(?:Blackmailed|Executioner) /.test(t)) return;
   if (/^[\w-]+ steps forward: they are the MAYOR!/.test(t)) { go('day'); T.speaker = t.split(' ')[0]; const p = pk(T.speaker); if (p) { p.mayor = true; p.hatAt = performance.now(); } T.text = '🎩 ' + t; return; }
+  if (/^Fact check: /.test(t)) { go('day'); T.speaker = null; T.text = '🔎 ' + t; return; }
   if (/^Someone was blackmailed last night|^[\w-]+ was the EXECUTIONER,/.test(t)) { go('day'); T.speaker = null; T.text = (/^Some/.test(t) ? '🤐 ' : '🎯 ') + t; return; }
   if ((m = t.match(/^\[Mafia\] ([\w-]+): (.+)$/))) { go('mafia'); T.speaker = m[1]; T.text = m[2]; return; }
   if ((m = t.match(/^\[(Fire|Ice)\] ([\w-]+): (.+)$/))) { go(m[1].toLowerCase()); T.speaker = m[2]; T.text = m[3]; return; }
@@ -954,7 +955,7 @@ new MutationObserver(fsInfo).observe($('top'), { childList: true, subtree: true,
 if (!document.documentElement.requestFullscreen) $('fsBtn').classList.add('hide');
 function t3Label(){ camLabel(); const b = $('t3Btn'); if (!window.Town3D || t3state === false) { b.textContent = 'Town: flat'; b.disabled = true; b.title = '3D is not available here (three.min.js / town3d.js missing, or no WebGL)'; } else b.textContent = use3d ? 'Town: 3D' : 'Town: flat'; }
 // ---- Minecraft skin for your own player (3D town only): saved as skins/milkshake.png, next to the skins of the AIs and with the same rules (you wear it in "Bodies: Default") ----
-function skinLabel(){ const b = $('skinUp'); b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d && location.protocol !== 'file:')); b.textContent = typeof AISK === 'object' && AISK && AISK.milkshake ? 'Change skin' : 'Upload skin'; }
+function skinLabel(){ const b = $('skinUp'); b.classList.toggle('hide', !!ONLY_BODY && ONLY_BODY !== 'default' || !(window.Town3D && t3state !== false && use3d && location.protocol !== 'file:')); b.textContent = typeof AISK === 'object' && AISK && AISK.milkshake ? 'Change skin' : 'Upload skin'; }
 $('skinUp').onclick = () => $('skinFile').click();
 $('skinFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -962,13 +963,15 @@ $('skinFile').onchange = async e => {
   aiSkinFiles = null; await aiSkinsLoad();
 };
 // ---- body styles for everyone. To add a style: add its name to BODIES here, then add a builder in town3d.js (bodyFor for skins, ROBOT_STYLES for robots3d.js designs) ----
-const BODIES = [['default', 'Default'], ['robot4', 'AstraBot'], ['vroid', 'VRoid'], ['vroidgen', 'VRoid Generic'], ['badge', 'Invisible']]; // Invisible: nobody is there, only a floating logo badge (and a person's shadow)
+// ONLY_BODY: the one body everybody wears, no Bodies button. All the other styles are still here, only switched off: set it to '' and they are all back.
+const ONLY_BODY = '';
+const BODIES = [['default', 'Default'], ['robot4', 'AstraBot'], ['vroid', 'VRoid'], ['vroidgen', 'VRoid Generic'], ['badge', 'Invisible']].filter(b => !ONLY_BODY || b[0] === ONLY_BODY); // Invisible: nobody is there, only a floating logo badge (and a person's shadow)
 if (store.get('mafia-bodies') === 'astronaut') store.set('mafia-bodies', 'robot4'); // the Astronaut and the Robot became one
 if (store.get('mafia-bodies') === 'minecraft') store.set('mafia-bodies', 'default'); // Minecraft is part of Default now: whoever has a skin in the skins folder wears it
 var BODY = (BODIES.find(b => b[0] === store.get('mafia-bodies')) || BODIES[0])[0];
 // April Fools: on 1 April the page starts with Invisible bodies, whatever you picked. That is not saved: the first click on the Bodies button brings your own choice back.
 const APRIL = () => { const d = new Date(); return d.getMonth() === 3 && d.getDate() === 1; };
-let aprilOn = APRIL() && BODY !== 'badge'; if (aprilOn) BODY = 'badge';
+let aprilOn = !ONLY_BODY && APRIL() && BODY !== 'badge'; if (aprilOn) BODY = 'badge';
 t3api.bodies = BODY;
 var AISK = {}, aiSkinFiles = null; // Minecraft skins in the skins folder: normalised player name -> loaded image (only these players get a skin)
 const normN = n => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -984,7 +987,7 @@ const TSTYLES = [['scifi', 'Sci-fi'], ['classic', 'Classic']];
 var TSTYLE = 'scifi'; // the sci-fi town is the only town style t3api.townStyle = TSTYLE; t3api.isSpeaking = isSpeaking;
 function townStyleLabel(){ t3api.townStyle = TSTYLE; }
 $('r4Btn').onclick = () => window.open('/colours', '_blank');
-function bodyLabel(){ $('r4Btn').classList.toggle('hide', BODY !== 'robot4' || location.protocol === 'file:'); townStyleLabel(); const b = $('bodyBtn'); b.textContent = 'Bodies: ' + BODIES.find(x => x[0] === BODY)[1]; b.classList.toggle('hide', !(window.Town3D && t3state !== false && use3d)); t3api.bodies = BODY; }
+function bodyLabel(){ $('r4Btn').classList.toggle('hide', BODY !== 'robot4' || location.protocol === 'file:'); townStyleLabel(); const b = $('bodyBtn'); b.textContent = 'Bodies: ' + BODIES.find(x => x[0] === BODY)[1]; b.classList.toggle('hide', !!ONLY_BODY || !(window.Town3D && t3state !== false && use3d)); t3api.bodies = BODY; }
 $('bodyBtn').onclick = () => { if (aprilOn) { aprilOn = false; BODY = (BODIES.find(b => b[0] === store.get('mafia-bodies')) || BODIES[0])[0]; if (BODY === 'default') aiSkinsLoad(); return bodyLabel(); } BODY = BODIES[(BODIES.findIndex(b => b[0] === BODY) + 1) % BODIES.length][0]; store.set('mafia-bodies', BODY); if (BODY === 'default') aiSkinsLoad(); bodyLabel(); };
 aiSkinsLoad();
 // The VRoid files are fetched quietly while the page is idle: the two plain ones first, then the outfit of every ticked seat (ticking a seat fetches its outfit too).
@@ -994,7 +997,8 @@ function vroidWarm(){ clearTimeout(vroidT); vroidT = setTimeout(async () => { //
   if (!vroidOn) return;
   for (const c of document.querySelectorAll('#c_milkshake, input[type=checkbox][id^="c_"][data-name]')) if (c.checked) { const k = Robots.VROID_OWN[c.dataset.name]; if (k) await Robots.preload(k).catch(() => {}); }
 }, 150); }
-if (window.Robots && location.protocol !== 'file:') setTimeout(() => Promise.all((BODY === 'vroidgen' ? Robots.VROID_GENERIC : Robots.VROIDS).map(Robots.preload)).then(() => { vroidOn = true; vroidWarm(); }).catch(() => { for (const k of ['vroid', 'vroidgen']) { const i = BODIES.findIndex(b => b[0] === k); if (i >= 0) BODIES.splice(i, 1); } if (BODY.startsWith('vroid')) { BODY = 'robot4'; bodyLabel(); } }), BODY.startsWith('vroid') ? 0 : 2500);
+if (window.Robots && location.protocol !== 'file:' && ONLY_BODY && !ONLY_BODY.startsWith('vroid')) setTimeout(() => Robots.preload(Robots.VROID_OWN.milkshake).catch(() => {}), 2500); // only the secret dance still needs one
+else if (window.Robots && location.protocol !== 'file:') setTimeout(() => Promise.all((BODY === 'vroidgen' ? Robots.VROID_GENERIC : Robots.VROIDS).map(Robots.preload)).then(() => { vroidOn = true; vroidWarm(); }).catch(() => { for (const k of ['vroid', 'vroidgen']) { const i = BODIES.findIndex(b => b[0] === k); if (i >= 0) BODIES.splice(i, 1); } if (BODY.startsWith('vroid')) { BODY = 'robot4'; bodyLabel(); } }), BODY.startsWith('vroid') ? 0 : 2500);
 $('t3Btn').classList.add('hide'); // the flat 2D town is gone: the town is always 3D
 t3Label();
 function overlay3d(){

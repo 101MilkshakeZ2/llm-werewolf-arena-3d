@@ -62,10 +62,13 @@ export function gameText(G) {
 
 // ---------- the lie detector: why an entry cannot be true, or '' ----------
 const HEDGE = /\b(?:claim|pretend|think|thought|believ|suspect|accus|said|say|says|told|convinc|assum|look(?:ed|s)? like|seem|sure|guess|maybe|if|call(?:ed|s|ing)?|fake|faking|as though|swore|insist|argu|persuad|figur|frame|framing|lie|lied|lying|act(?:ed|ing)|bluff)/i;
+// who talked about a vote that never happened: the game's own "Fact check" line follows directly on that message
+const fakers = G => { const F = new Set(); G.lines.forEach((l, i) => { if (/^Fact check: /.test(l) && i) { const m = G.lines[i - 1].match(/^([\w-]+)(?::| votes )/); if (m && G.role[m[1]]) F.add(m[1]); } }); return F; };
 export function lie(text, G, me, about) {
   const only = [...new Set([about, ...G.names.filter(n => n !== me && word(n, 'i').test(text))].filter(Boolean))]; // one single name in it: then he, she and they are that player
   const T = only.length === 1 ? String(text).replace(new RegExp(`\\b(?:he|she|they) (was|were) (?=(?:really |secretly |actually )?(?:the |a |an )?(?:${ROLE_RE})\\b)`, 'gi'), `${only[0]} was `) : String(text), role = n => n === me ? [G.role[me], G.became[me]].filter(Boolean) : [G.role[n], G.became[n]].filter(Boolean), same = (n, r) => { r = ROLES.find(x => x.toLowerCase() === r.toLowerCase()); return role(n).includes(r) || r === 'Mafia' && role(n).includes('Blackmailer') || r === 'Lover' && (!!G.love[n] || Object.values(G.love).includes(n)); };
   const N = G.names.filter(n => n !== me).sort((a, b) => b.length - a.length).map(esc).join('|');
+  { let m; if (!/\b(?:claim|pretend|lie|lied|fake|said|told|not a real|hop|wish)/i.test(T) && (m = T.match(new RegExp(`\\bI (?:checked|investigated) (${N})\\b[^.;]{0,30}?\\b(?:and|who|which|:)? ?(?:saw|found|got|came back|was|is|turned out)(?: to be)?(?: as)?(?: a| the)? (not mafia|mafia)\\b`, 'i')))) { const n = G.names.find(q => q.toLowerCase() === m[1].toLowerCase()), bad = teamOf(role(n)[0]) === 'MAFIA'; if (!role(me).some(r => /Sheriff|Jack/.test(r))) return `you were the ${role(me)[0]} and could not check anybody`; if (!G.love[n] && bad !== !/not/i.test(m[2])) return `${n} was the ${role(n)[0]}, so your check did not show that`; } }
   for (const c of T.split(/(?<=[.!?;:,])\s+|\s+(?=but |because |while |when |after |so |and )/)) {
     let m; const hedged = HEDGE.test(c);
     if (!hedged) {
@@ -77,12 +80,14 @@ export function lie(text, G, me, about) {
         const k = G.names.find(q => q.toLowerCase() === x[1].toLowerCase()), v = x[2].toLowerCase() === 'me' ? me : G.names.find(q => q.toLowerCase() === x[2].toLowerCase()), d = G.dead[v], H = d && d.how === 'killed at night' ? (G.hit[v] || []).filter(h => h.day === d.day) : [];
         if (H.length && !H.some(h => h.by === k || role(k).some(r => teamOf(r) === h.by))) return `${v === me ? 'you were' : v + ' was'} killed by ${H.map(h => h.by === 'MAFIA' ? `the Mafia (${G.names.filter(n => teamOf(G.role[n]) === 'MAFIA').join(', ')})` : h.by).join(' and ')}, not by ${k}`;
       }
+      if ((m = c.match(/\bmy (?:one |own |only |last |unused |single )?(Vigilante|Sheriff|Doctor|Jailor|Mafia|Serial Killer) (?:bullet|gun|shot|badge|checks?|results?|saves?|protections?|investigations?|teammates?|partners?|kills?|role|jail)\b/i)) && !same(me, m[1])) return `you were the ${role(me)[0]}, not the ${m[1]}`; // "I held my Vigilante bullet"
       if (/\bI (?:won|survived to win)\b/i.test(c) && won(G, me) === false) return 'you did not win that game';
       if (/\bI lost\b(?! (?:trust|faith|patience|my|the argument|interest|sight|track|count))/i.test(c) && won(G, me) === true) return 'you did not lose that game';
     }
     if (!/\b(?:n't|not|never|almost|nearly|should|would|could|wanted|wish|if|instead)\b/i.test(c)) {
       for (const x of c.matchAll(new RegExp(`\\bI voted (?:for |against |out )?(${N})(?![\\w-])`, 'gi'))) { const n = G.names.find(q => q.toLowerCase() === x[1].toLowerCase()); if (!G.votes.some(v => v.who === me && v.to === n)) return `you never voted for ${n}`; const day = c.slice(x.index + x[0].length).match(/^ (?:out )?on Day (\d+)/i); if (day && !G.votes.some(v => v.who === me && v.to === n && v.day === +day[1])) return `you did not vote for ${n} on Day ${day[1]}`; }
       for (const x of c.matchAll(new RegExp(`(?<![\\w-])(${N}) voted (?:for |against |out )?(me|${N})(?![\\w-])`, 'gi'))) { const a = G.names.find(q => q.toLowerCase() === x[1].toLowerCase()), b = x[2].toLowerCase() === 'me' ? me : G.names.find(q => q.toLowerCase() === x[2].toLowerCase()); if (!G.votes.some(v => v.who === a && v.to === b)) return `${a} never voted for ${b === me ? 'you' : b}`; const day = c.slice(x.index + x[0].length).match(/^ (?:out )?on Day (\d+)/i); if (day && !G.votes.some(v => v.who === a && v.to === b && v.day === +day[1])) return `${a} did not vote for ${b === me ? 'you' : b} on Day ${day[1]}`; }
+      for (const x of c.matchAll(new RegExp(`(?<![\\w-])(${N}) (?:voted to (?:lynch|execute|kill|eliminate|hang|remove)|(?:for |by )voting(?: for| against| out)?) (me|${N})(?![\\w-])(?:[^.;]{0,20}? on Day (\\d+))?`, 'gi'))) { const a = G.names.find(q => q.toLowerCase() === x[1].toLowerCase()), b = x[2].toLowerCase() === 'me' ? me : G.names.find(q => q.toLowerCase() === x[2].toLowerCase()); if (!G.votes.some(v => v.who === a && v.to === b && (!x[3] || v.day === +x[3]))) return `${a} never voted for ${b === me ? 'you' : b}${x[3] ? ' on Day ' + x[3] : ''}`; }
       if ((m = c.match(/\bI (?:died|was (?:killed|shot|murdered|executed|voted out|eliminated)|got (?:killed|shot|voted out|executed))\b(?:[^.;]{0,40}?\b(?:on |the first )?(night|day) (\d+))?/i))) {
         const d = G.dead[me]; if (!d) return 'you were alive at the end'; if (/voted out|executed/i.test(m[0]) && !/voted out/.test(d.how) && !(/executed/i.test(m[0]) && d.how === 'killed at night')) return `you were not voted out: ${d.how} on ${d.at}`;
         if (/killed|shot|murdered/i.test(m[0]) && d.how === 'voted out') return `you were voted out on ${d.at}, not killed at night`; if (m[2] && +m[2] !== d.day) return `you died on ${d.at}`;
@@ -95,6 +100,7 @@ export function lie(text, G, me, about) {
       else if ((m = c.match(new RegExp(`\\bthe ${RX} (?:died|was (?:killed|shot|murdered|executed|lynched|voted out))\\b`, 'i')))) l = check(m[1], false);
       if (l) return l;
     }
+    if (!hedged && !/\b(?:n't|not|never|no)\b/i.test(c) && (m = c.match(new RegExp(`(?<![\\w-])(?:(${N}) (?:\\w+ly )?|\\b(they) (?:\\w+ly )?)(?:fabricat|invent|forg)(?:ed|ing) (?:a |the |that |another |fake |false )*(?:vote|voting|gemini vote)`, 'i')))) { const k = m[1] ? G.names.find(q => q.toLowerCase() === m[1].toLowerCase()) : about, F = fakers(G); if (k && F.size && !F.has(k)) return `it was ${[...F].join(' and ')} who got that vote wrong, not ${k}`; }
     if (/\b(?:nobody|no one) (?:ever )?voted (?:for|against) me\b/i.test(c) && votesFor(G, me).length) return `${votesFor(G, me).map(v => v.who).join(', ')} voted for you`;
     if (/\bvigilante\b[^.]{0,40}\b(?:shot|killed|fired)\b[^.]{0,30}\bnight (?:1|one)\b/i.test(c) && !/\b(?:never|cannot|can't|not|couldn't)\b/i.test(c)) return 'the Vigilante can never shoot on Night 1';
   }
